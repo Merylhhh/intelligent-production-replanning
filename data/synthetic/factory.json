@@ -1,0 +1,402 @@
+{
+  "synthetic": true,
+  "origin": "2026-01-05T08:00:00+01:00",
+  "horizon": 2880,
+  "now": 0,
+  "revision": 0,
+  "machines": [
+    {
+      "id": "M1",
+      "name": "Presse 1",
+      "state": "AVAILABLE",
+      "capacity": 1000,
+      "speed": 1.0,
+      "calendar": [
+        {
+          "start": 0,
+          "end": 720
+        },
+        {
+          "start": 780,
+          "end": 2880
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "name": "Presse 2",
+      "state": "AVAILABLE",
+      "capacity": 1000,
+      "speed": 1.2,
+      "calendar": [
+        {
+          "start": 0,
+          "end": 720
+        },
+        {
+          "start": 780,
+          "end": 2880
+        }
+      ]
+    },
+    {
+      "id": "M3",
+      "name": "Presse 3",
+      "state": "AVAILABLE",
+      "capacity": 1000,
+      "speed": 0.9,
+      "calendar": [
+        {
+          "start": 0,
+          "end": 720
+        },
+        {
+          "start": 780,
+          "end": 2880
+        }
+      ]
+    },
+    {
+      "id": "M4",
+      "name": "Presse 4",
+      "state": "AVAILABLE",
+      "capacity": 1000,
+      "speed": 1.1,
+      "calendar": [
+        {
+          "start": 0,
+          "end": 720
+        },
+        {
+          "start": 780,
+          "end": 2880
+        }
+      ]
+    }
+  ],
+  "molds": [
+    {
+      "id": "MO1",
+      "name": "Moule 1",
+      "state": "AVAILABLE",
+      "machines": [
+        "M1",
+        "M2"
+      ],
+      "products": [
+        "P1"
+      ],
+      "quantity": 1
+    },
+    {
+      "id": "MO2",
+      "name": "Moule 2",
+      "state": "AVAILABLE",
+      "machines": [
+        "M2",
+        "M3"
+      ],
+      "products": [
+        "P2"
+      ],
+      "quantity": 1
+    },
+    {
+      "id": "MO3",
+      "name": "Moule 3",
+      "state": "AVAILABLE",
+      "machines": [
+        "M3",
+        "M4"
+      ],
+      "products": [
+        "P3"
+      ],
+      "quantity": 1
+    },
+    {
+      "id": "MO4",
+      "name": "Moule 4",
+      "state": "AVAILABLE",
+      "machines": [
+        "M1",
+        "M4"
+      ],
+      "products": [
+        "P4"
+      ],
+      "quantity": 1
+    },
+    {
+      "id": "MO5",
+      "name": "Moule 5",
+      "state": "AVAILABLE",
+      "machines": [
+        "M1",
+        "M2",
+        "M4"
+      ],
+      "products": [
+        "P5"
+      ],
+      "quantity": 1
+    },
+    {
+      "id": "MO6",
+      "name": "Moule 6",
+      "state": "AVAILABLE",
+      "machines": [
+        "M2",
+        "M3",
+        "M4"
+      ],
+      "products": [
+        "P6"
+      ],
+      "quantity": 1
+    }
+  ],
+  "products": [
+    {
+      "id": "P1",
+      "name": "Piece plastique 1",
+      "mold_id": "MO1",
+      "machines": [
+        "M1",
+        "M2"
+      ],
+      "minutes_per_unit": 0.9,
+      "setup": 11
+    },
+    {
+      "id": "P2",
+      "name": "Piece plastique 2",
+      "mold_id": "MO2",
+      "machines": [
+        "M2",
+        "M3"
+      ],
+      "minutes_per_unit": 1.0,
+      "setup": 12
+    },
+    {
+      "id": "P3",
+      "name": "Piece plastique 3",
+      "mold_id": "MO3",
+      "machines": [
+        "M3",
+        "M4"
+      ],
+      "minutes_per_unit": 1.1,
+      "setup": 13
+    },
+    {
+      "id": "P4",
+      "name": "Piece plastique 4",
+      "mold_id": "MO4",
+      "machines": [
+        "M1",
+        "M4"
+      ],
+      "minutes_per_unit": 1.2000000000000002,
+      "setup": 14
+    },
+    {
+      "id": "P5",
+      "name": "Piece plastique 5",
+      "mold_id": "MO5",
+      "machines": [
+        "M1",
+        "M2",
+        "M4"
+      ],
+      "minutes_per_unit": 1.3,
+      "setup": 15
+    },
+    {
+      "id": "P6",
+      "name": "Piece plastique 6",
+      "mold_id": "MO6",
+      "machines": [
+        "M2",
+        "M3",
+        "M4"
+      ],
+      "minutes_per_unit": 1.4,
+      "setup": 16
+    }
+  ],
+  "orders": [
+    {
+      "id": "C01",
+      "product_id": "P1",
+      "quantity": 90,
+      "received": 0,
+      "deadline": 155,
+      "priority": 1,
+      "status": "PENDING"
+    },
+    {
+      "id": "C02",
+      "product_id": "P2",
+      "quantity": 51,
+      "received": 0,
+      "deadline": 180,
+      "priority": 3,
+      "status": "PENDING"
+    },
+    {
+      "id": "C03",
+      "product_id": "P3",
+      "quantity": 65,
+      "received": 0,
+      "deadline": 205,
+      "priority": 2,
+      "status": "PENDING"
+    },
+    {
+      "id": "C04",
+      "product_id": "P4",
+      "quantity": 58,
+      "received": 0,
+      "deadline": 230,
+      "priority": 1,
+      "status": "PENDING"
+    },
+    {
+      "id": "C05",
+      "product_id": "P5",
+      "quantity": 93,
+      "received": 0,
+      "deadline": 255,
+      "priority": 5,
+      "status": "PENDING"
+    },
+    {
+      "id": "C06",
+      "product_id": "P6",
+      "quantity": 55,
+      "received": 0,
+      "deadline": 280,
+      "priority": 5,
+      "status": "PENDING"
+    },
+    {
+      "id": "C07",
+      "product_id": "P1",
+      "quantity": 77,
+      "received": 0,
+      "deadline": 305,
+      "priority": 1,
+      "status": "PENDING"
+    },
+    {
+      "id": "C08",
+      "product_id": "P2",
+      "quantity": 51,
+      "received": 0,
+      "deadline": 330,
+      "priority": 1,
+      "status": "PENDING"
+    },
+    {
+      "id": "C09",
+      "product_id": "P3",
+      "quantity": 63,
+      "received": 120,
+      "deadline": 355,
+      "priority": 2,
+      "status": "PENDING"
+    },
+    {
+      "id": "C10",
+      "product_id": "P4",
+      "quantity": 82,
+      "received": 120,
+      "deadline": 380,
+      "priority": 5,
+      "status": "PENDING"
+    },
+    {
+      "id": "C11",
+      "product_id": "P5",
+      "quantity": 51,
+      "received": 120,
+      "deadline": 405,
+      "priority": 5,
+      "status": "PENDING"
+    },
+    {
+      "id": "C12",
+      "product_id": "P6",
+      "quantity": 62,
+      "received": 120,
+      "deadline": 430,
+      "priority": 5,
+      "status": "PENDING"
+    }
+  ],
+  "operations": [
+    {
+      "id": "OP-C01",
+      "order_id": "C01",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C02",
+      "order_id": "C02",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C03",
+      "order_id": "C03",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C04",
+      "order_id": "C04",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C05",
+      "order_id": "C05",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C06",
+      "order_id": "C06",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C07",
+      "order_id": "C07",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C08",
+      "order_id": "C08",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C09",
+      "order_id": "C09",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C10",
+      "order_id": "C10",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C11",
+      "order_id": "C11",
+      "predecessors": []
+    },
+    {
+      "id": "OP-C12",
+      "order_id": "C12",
+      "predecessors": []
+    }
+  ],
+  "blocks": []
+}

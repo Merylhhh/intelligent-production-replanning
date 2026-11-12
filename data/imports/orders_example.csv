@@ -1,0 +1,3 @@
+id,product_id,quantity,received,deadline,priority
+CSV-01,P1,40,120,450,5
+CSV-02,P4,60,120,520,3

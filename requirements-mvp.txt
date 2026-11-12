@@ -1,0 +1,2 @@
+# Alias conserve pour compatibilite avec le socle precedent.
+-r requirements.txt

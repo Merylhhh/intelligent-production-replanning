@@ -1,0 +1,234 @@
+"""UI testee contre un double HTTP isole. Aucune ecriture dans l'usine du client."""
+from copy import deepcopy
+import csv
+import io
+import importlib
+from pathlib import Path
+import pytest
+pytest.importorskip('streamlit')
+from streamlit.testing.v1 import AppTest
+from dashboard.components.presentation import task_segments,change_rows,machine_state,filter_rows
+from dashboard.components.charts import build_gantt
+from dashboard.components.design import badge
+from app.services.data_service import synthetic_factory
+from app.services.event_service import apply_event
+from app.services.scheduling_service import generate
+from app.schemas.domain import SolveRequest,EventInput
+from app.kpis.metrics import calculate,compare_tasks
+from app.monitoring.rules import detect
+
+
+class UIBackend:
+    """Reponses uniquement pour les tests de rendu et de cablage HTTP."""
+    def __init__(self):
+        initial = synthetic_factory()
+        a = generate(initial,SolveRequest(method='EDD'))
+        event = EventInput(type='MACHINE_DOWN',resource_id='M2',time=50,duration=120)
+        self.factory,affected = apply_event(initial,event,a)
+        b = generate(self.factory,SolveRequest(method='ATC'),a)
+        def version(key,plan,state,parent,event_id=None):
+            return dict(id=key,parent_id=parent,event_id=event_id,state=state,basis_revision=self.factory.revision,
+                        created_at='2026-11-12T10:00:00+01:00',plan=plan.model_dump(mode='json'),
+                        kpis=calculate(self.factory,plan,a),configuration={'method':plan.method,'seconds':10})
+        self.current = version('initial-001',a,'ACCEPTED',None)
+        self.current['stale'] = True
+        self.history = [self.current,version('proposal-002',b,'PROPOSED','initial-001','event-001')]
+        self.events = [dict(id='event-001',status='ANALYZED',payload=event.model_dump(mode='json'),
+                            analysis={'affected_operations':affected,'reason':'Panne de M2 : ressources à réorganiser.'})]
+        self.calls = []
+        self.alerts = [dict(id=f'alert-{i}',**a) for i,a in enumerate(detect(self.factory,a))]
+
+    def api(self,method,path,**kwargs):
+        self.calls.append((method,path,kwargs))
+        if method=='GET':
+            twin = self.factory.model_dump(mode='json')
+            twin.update(applied_plan_stale=bool(self.current),completed_operations=[],running_operations=[],pending_operations=[],
+                        applied_version_id=self.current['id'] if self.current else None)
+            responses = {'/twin':twin,'/schedules/current':self.current,'/orders':twin['orders'],
+                '/machines':twin['machines'],'/molds':twin['molds'],'/products':twin['products'],
+                '/events':self.events,'/schedules/history':self.history,'/alerts':self.alerts,
+                '/validations':[],'/machine-history':[], '/health':{'status':'ok','database':'PostgreSQL'}}
+            if path=='/schedules/compare':
+                from app.schemas.domain import Plan
+                return {'changes':compare_tasks(Plan.model_validate(self.history[0]['plan']),Plan.model_validate(self.history[1]['plan']))}
+            return deepcopy(responses[path])
+        if path=='/orders/import':
+            return {'orders':13,'revision':2}
+        if path=='/monitoring/run':
+            return deepcopy(self.alerts)
+        if path=='/events':
+            return {'id':'event-new','affected_operations':['OP-C01']}
+        if path.endswith('/accept') or path.endswith('/reject'):
+            self.history[1]['state'] = 'ACCEPTED' if path.endswith('/accept') else 'REJECTED'
+            return deepcopy(self.history[1])
+        if path=='/simulation':
+            return {'unfinished':0,'mean_delay':0.,'trace':[{'time':0,'type':'START'}]}
+        if path=='/schedules/generate' or path.endswith('/replan'):
+            result = deepcopy(self.history[1])
+            result['plan']['method'] = kwargs['json']['method']
+            return result
+        raise AssertionError((method,path,kwargs))
+
+
+@pytest.fixture
+def ui_backend(monkeypatch):
+    backend = UIBackend()
+    for name in ('overview','resources','monitoring','planning','history','settings'):
+        module = importlib.import_module('dashboard.pages.'+name)
+        monkeypatch.setattr(module,'api',backend.api)
+    monkeypatch.setattr('dashboard.pages.history.download',lambda path:b'id,value\n1,2\n')
+    return backend
+
+
+def page_test(module,function):
+    source = f'''from dashboard.components.design import install_design,show_flash
+from dashboard.pages.{module} import {function}
+install_design()
+show_flash()
+{function}()
+'''
+    return AppTest.from_string(source,default_timeout=20).run()
+
+
+@pytest.mark.parametrize('module,function',[
+    ('overview','overview'),('resources','machines'),('resources','molds'),('resources','orders'),
+    ('monitoring','monitoring'),('planning','initial_planning'),('planning','reoptimization'),
+    ('planning','validation'),('planning','algorithms'),('history','history_exports'),('settings','settings')])
+def test_all_pages_render(ui_backend,module,function):
+    page = page_test(module,function)
+    assert not page.exception,[e.message for e in page.exception]
+    assert page.title
+
+
+def test_entrypoint_navigation_renders(ui_backend):
+    page = AppTest.from_file(Path('dashboard/app.py').resolve(),default_timeout=20).run()
+    assert not page.exception,[e.message for e in page.exception]
+    assert page.title[0].value=='Tableau de bord'
+
+
+def test_order_search_filters_results(ui_backend):
+    page = page_test('resources','orders')
+    search = next(e for e in page.text_input if e.label=='Rechercher')
+    search.set_value('C01').run()
+    assert not page.exception
+    assert len(page.dataframe[0].value)==1
+    assert page.dataframe[0].value.iloc[0]['Ordre']=='C01'
+
+
+def test_add_order_uses_existing_csv_endpoint(ui_backend):
+    page = page_test('resources','orders')
+    next(x for x in page.text_input if x.label=='Identifiant unique').set_value('NEW-013')
+    next(x for x in page.button if x.label=='Ajouter l’ordre').click().run()
+    assert not page.exception,[e.message for e in page.exception]
+    call = next(c for c in ui_backend.calls if c[:2]==('POST','/orders/import'))
+    content = call[2]['files']['file'][1].decode('utf-8')
+    assert list(csv.DictReader(io.StringIO(content)))[0]['id']=='NEW-013'
+
+
+def test_event_form_preserves_contract(ui_backend):
+    page = page_test('monitoring','monitoring')
+    next(x for x in page.button if x.label=='Enregistrer et analyser l’événement').click().run()
+    assert not page.exception
+    payload = next(c for c in ui_backend.calls if c[:2]==('POST','/events'))[2]['json']
+    assert payload['type']=='MACHINE_DOWN'
+    assert payload['time']==50 and payload['duration']==120
+
+
+def test_initial_planning_calls_backend(ui_backend):
+    page = page_test('planning','initial_planning')
+    next(x for x in page.button if x.label=='Générer une proposition').click().run()
+    assert not page.exception
+    payload = next(c for c in ui_backend.calls if c[:2]==('POST','/schedules/generate'))[2]['json']
+    assert payload['method']=='EDD'
+    assert payload['weights']['tardiness']==100
+
+
+@pytest.mark.parametrize('button,suffix',[('Accepter et appliquer','accept'),('Rejeter la proposition','reject')])
+def test_decision_buttons_use_real_contract(ui_backend,button,suffix):
+    page = page_test('planning','validation')
+    next(x for x in page.button if x.label==button).click().run()
+    assert not page.exception
+    assert any(c[:2]==('POST',f'/schedules/proposal-002/{suffix}') for c in ui_backend.calls)
+
+
+def test_comparison_is_retained_after_rerun(ui_backend):
+    page = page_test('planning','algorithms')
+    next(x for x in page.button if x.label=='Lancer la comparaison').click().run()
+    assert not page.exception
+    assert len(page.session_state['algorithm_results'])==2
+    page.run()
+    assert not page.exception
+    assert len(page.dataframe[0].value)==2
+
+
+def test_segments_split_setup_across_pause():
+    task = dict(operation_id='OP',order_id='C',machine_id='M1',mold_id='MO1',start=0,end=40,
+                duration=30,setup=10,pauses=[dict(start=5,end=15)])
+    segments = task_segments([task],20)
+    assert [(r['segment_start'],r['segment_end'],r['phase']) for r in segments]==[
+        (0,5,'Configuration'),(15,20,'Configuration'),(20,40,'Production'),(5,15,'Pause')]
+    assert all(r['status']=='IN_PROGRESS' for r in segments)
+
+
+def test_gantt_contains_real_setup_and_pause(ui_backend):
+    figure = build_gantt(ui_backend.history[1],ui_backend.factory.origin,50,ui_backend.factory.model_dump()['blocks'])
+    assert {'Configuration','Pause'} <= {trace.name for trace in figure.data}
+    assert len(figure.layout.shapes)==1
+
+
+def test_status_html_is_escaped():
+    assert '<script>' not in badge('<script>')
+    assert '&lt;script&gt;' in badge('<script>')
+
+
+def test_initial_empty_state_does_not_invent_a_schedule(ui_backend):
+    ui_backend.current = None
+    ui_backend.history = []
+    ui_backend.events = []
+    ui_backend.alerts = []
+    page = page_test('overview','overview')
+    assert not page.exception
+    assert any('premier planning' in item.value for item in page.markdown)
+    assert all(method=='GET' for method,_,_ in ui_backend.calls)
+
+
+def test_replanning_button_keeps_event_endpoint(ui_backend):
+    page = page_test('planning','reoptimization')
+    next(x for x in page.button if x.label=='Calculer le nouveau planning').click().run()
+    assert not page.exception
+    assert any(c[:2]==('POST','/events/event-001/replan') for c in ui_backend.calls)
+
+
+def test_monitoring_thresholds_are_sent(ui_backend):
+    page = page_test('monitoring','monitoring')
+    next(x for x in page.number_input if x.label=='Seuil d’arrêt prolongé (min)').set_value(90)
+    next(x for x in page.button if x.label=='Exécuter les règles de surveillance').click().run()
+    assert not page.exception
+    payload = next(c for c in ui_backend.calls if c[:2]==('POST','/monitoring/run'))[2]['json']
+    assert payload['long_stop']==90
+
+
+def test_urgent_order_form_keeps_event_payload(ui_backend):
+    page = page_test('monitoring','monitoring')
+    next(x for x in page.selectbox if x.label=='Type d’événement').set_value('URGENT_ORDER').run()
+    next(x for x in page.text_input if x.label=='Identifiant unique de l’ordre').set_value('URG-TEST')
+    next(x for x in page.button if x.label=='Enregistrer et analyser l’événement').click().run()
+    assert not page.exception
+    payload = next(c for c in ui_backend.calls if c[:2]==('POST','/events'))[2]['json']
+    assert payload['type']=='URGENT_ORDER' and payload['order']['id']=='URG-TEST'
+    assert payload['order']['received']==payload['time']
+
+
+def test_session_settings_only_change_frontend_defaults(ui_backend):
+    page = page_test('settings','settings')
+    next(x for x in page.selectbox if x.label=='Méthode par défaut').set_value('ATC')
+    next(x for x in page.button if x.label=='Enregistrer les préférences').click().run()
+    assert not page.exception
+    assert page.session_state['pref_method']=='ATC'
+    assert all(method=='GET' for method,_,_ in ui_backend.calls)
+
+
+def test_order_edit_is_explicitly_unavailable(ui_backend):
+    page = page_test('resources','orders')
+    assert next(x for x in page.button if x.label=='Enregistrer une modification').disabled
+    assert all(method=='GET' for method,_,_ in ui_backend.calls)

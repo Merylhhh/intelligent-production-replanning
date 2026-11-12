@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="270" height="58" viewBox="0 0 270 58">
+  <rect x="0" y="7" width="42" height="42" rx="10" fill="#162D4D"/>
+  <rect x="9" y="28" width="5" height="13" rx="1" fill="#9ABEF2"/>
+  <rect x="18" y="21" width="5" height="20" rx="1" fill="#D0E0F8"/>
+  <rect x="27" y="14" width="5" height="27" rx="1" fill="#FFFFFF"/>
+  <text x="54" y="25" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="650" fill="#162D4D">Intelligent Production</text>
+  <text x="54" y="45" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="650" fill="#162D4D">Replanning</text>
+</svg>

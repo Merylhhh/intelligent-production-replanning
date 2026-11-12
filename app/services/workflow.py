@@ -1,0 +1,157 @@
+"""Orchestration transactionnelle des sept phases et validation humaine."""
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from app.models.entities import (VersionRow, EventRow, MachineHistoryRow, AlertRow, ValidationRow)
+from app.repositories.factory_repository import FactoryRepository
+from app.schemas.domain import Factory, Plan, EventInput, SolveRequest
+from app.services.data_service import synthetic_factory, import_orders_csv
+from app.services.event_service import apply_event
+from app.services.scheduling_service import generate
+from app.monitoring.rules import detect, Thresholds
+from app.validation.plans import validate_plan
+from app.kpis.metrics import calculate, compare_tasks
+
+
+class ConflictError(ValueError):
+    """Une proposition obsolete ou un etat incompatible ne peut etre applique."""
+
+
+def version_dict(row: VersionRow) -> dict:
+    return dict(id=row.id,parent_id=row.parent_id,event_id=row.event_id,state=row.state,
+                basis_revision=row.basis_revision,created_at=row.created_at.isoformat(),
+                plan=row.plan,kpis=row.kpis,configuration=row.configuration)
+
+
+class Workflow:
+    def __init__(self, session: Session):
+        self.session = session
+        self.repo = FactoryRepository(session)
+
+    def seed(self, seed: int = 42) -> Factory:
+        self.repo.lock()
+        from app.models.entities import ScheduleRow
+        if self.session.get(ScheduleRow,"factory") is not None:
+            return self.repo.load()  # Never erase existing orders or history.
+        factory = synthetic_factory(seed)
+        self.repo.save(factory)
+        return factory
+
+    def import_csv(self, content: str) -> Factory:
+        self.repo.lock()
+        existing = self.repo.load()
+        current = self.repo.current()
+        if current and current.basis_revision != existing.revision:
+            raise ConflictError("Accepter une proposition a jour avant un nouvel import")
+        factory = import_orders_csv(existing,content)
+        self.repo.save(factory)
+        return factory
+
+    def receive_event(self, event: EventInput) -> dict:
+        self.repo.lock()
+        factory = self.repo.load()
+        current = self.repo.current()
+        if current and current.basis_revision != factory.revision:
+            raise ConflictError("Valider une proposition a jour avant un nouvel evenement ; la reference est obsolete")
+        previous = Plan.model_validate(current.plan) if current else None
+        updated,affected = apply_event(factory,event,previous)
+        row = EventRow(type=event.type.value,status="NEW",payload=event.model_dump(mode="json"),analysis={})
+        self.session.add(row)
+        self.session.flush()
+        self.repo.save(updated)
+        needs = bool(affected) or current is None
+        row.status = "ANALYZED"
+        row.analysis = dict(affected_operations=affected,replanning_required=needs,
+                            revision=updated.revision,
+                            reason="Operations impactees ou absence de planning" if needs else "Aucune operation dans la plage ; revalidation du plan requise")
+        if event.type.value in ("MACHINE_DOWN","MACHINE_DELAY"):
+            self.session.add(MachineHistoryRow(machine_id=event.resource_id,event_id=row.id,payload=row.payload))
+        self._alerts(updated, previous, row.id)
+        return dict(id=row.id,status=row.status,**row.analysis)
+
+    def propose(self, request: SolveRequest, event_id: str | None = None) -> dict:
+        self.repo.lock()
+        if "seconds" not in request.model_fields_set:
+            from app.config import load_settings
+            request = request.model_copy(update={"seconds":load_settings().solver_seconds})
+        factory = self.repo.load()
+        event = self.repo.event(event_id) if event_id else None
+        if event and (event.status == "RESOLVED" or event.analysis.get("revision") != factory.revision):
+            raise ConflictError("Evenement deja resolu ou depasse par une nouvelle revision")
+        current = self.repo.current()
+        previous = Plan.model_validate(current.plan) if current else None
+        plan = generate(factory,request,previous)
+        valid = plan.status in ("FEASIBLE","OPTIMAL")
+        row = VersionRow(parent_id=current.id if current else None, event_id=event_id,
+                         basis_revision=factory.revision,state="PROPOSED" if valid else "FAILED",
+                         plan=plan.model_dump(mode="json"),configuration=request.model_dump(mode="json"),
+                         data_snapshot=factory.model_dump(mode="json"),
+                         kpis=calculate(factory,plan,previous) if valid else {})
+        self.session.add(row)
+        self.session.flush()
+        return version_dict(row)
+
+    def decide(self, version_id: str, accept: bool, comment: str) -> dict:
+        self.repo.lock()
+        row = self.repo.version(version_id)
+        root, factory = self.repo.root(), self.repo.load()
+        if row.state != "PROPOSED":
+            raise ConflictError("Seule une proposition en attente peut etre acceptee ou rejetee")
+        if accept:
+            if row.basis_revision != factory.revision or row.parent_id != root.applied_id:
+                raise ConflictError("Proposition obsolete : recalculer depuis l'etat applique")
+            current = self.repo.current()
+            errors = validate_plan(factory,Plan.model_validate(row.plan),Plan.model_validate(current.plan) if current else None)
+            if errors:
+                raise ConflictError("Validation independante echouee : " + "; ".join(errors))
+            root.applied_id = row.id
+            row.state = "ACCEPTED"
+            # Resolve all events represented by this accepted data revision.
+            for event in self.session.scalars(select(EventRow).where(EventRow.status == "ANALYZED")):
+                if event.analysis.get("revision",factory.revision+1) <= factory.revision:
+                    event.status = "RESOLVED"
+            self._alerts(factory,Plan.model_validate(row.plan),row.event_id)
+        else:
+            row.state = "REJECTED"
+        self.session.add(ValidationRow(version_id=row.id,decision="ACCEPT" if accept else "REJECT",comment=comment))
+        self.session.flush()
+        return version_dict(row)
+
+    def _alerts(self, factory: Factory, plan: Plan | None, event_id: str | None) -> None:
+        for alert in detect(factory,plan):
+            self.session.add(AlertRow(event_id=event_id,payload=alert))
+
+    def monitor(self, thresholds: Thresholds) -> list[dict]:
+        self.repo.lock()
+        current = self.repo.current()
+        alerts = detect(self.repo.load(),Plan.model_validate(current.plan) if current else None,thresholds)
+        rows = [AlertRow(payload=a) for a in alerts]
+        self.session.add_all(rows)
+        self.session.flush()
+        return [dict(id=r.id,**r.payload) for r in rows]
+
+    def twin(self) -> dict:
+        factory = self.repo.load()
+        current = self.repo.current()
+        data = factory.model_dump(mode="json")
+        plan = Plan.model_validate(current.plan) if current else None
+        tasks = plan.tasks if plan else []
+        complete = {t.operation_id for t in tasks if t.end <= factory.now}
+        running = {t.operation_id for t in tasks if t.start < factory.now < t.end}
+        operation_by_order = {op.order_id:op.id for op in factory.operations}
+        for order in data["orders"]:
+            key = operation_by_order[order["id"]]
+            order["status"] = "COMPLETED" if key in complete else "IN_PROGRESS" if key in running else "PENDING"
+        data.update(applied_version_id=current.id if current else None,
+                    applied_plan_stale=bool(current and current.basis_revision != factory.revision),
+                    completed_operations=sorted(complete),
+                    running_operations=sorted(running),
+                    waiting_orders=[o["id"] for o in data["orders"] if o["status"] == "PENDING"],
+                    pending_operations=[op.id for op in factory.operations if op.id not in {t.operation_id for t in tasks if t.start < factory.now}],
+                    source="SYNTHETIC_SIMULATION")
+        return data
+
+    def compare(self, before_id: str, after_id: str) -> dict:
+        before,after = self.repo.version(before_id),self.repo.version(after_id)
+        return dict(before=version_dict(before),after=version_dict(after),
+                    changes=compare_tasks(Plan.model_validate(before.plan),Plan.model_validate(after.plan)),
+                    warning="Snapshots differents si nouvelles commandes ; comparer aussi les operations communes")

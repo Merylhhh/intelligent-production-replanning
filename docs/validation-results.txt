@@ -1,0 +1,112 @@
+$ C:\Users\hp\Documents\intelligent-production-replanning\.venv\Scripts\python.exe -m pytest -v
+============================= test session starts =============================
+platform win32 -- Python 3.12.1, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\hp\Documents\intelligent-production-replanning\.venv\Scripts\python.exe
+rootdir: C:\Users\hp\Documents\intelligent-production-replanning
+configfile: pyproject.toml
+testpaths: tests
+collecting ... collected 60 items / 3 skipped
+
+tests/test_constraints.py::test_kpi_numeric_oracle PASSED                [  1%]
+tests/test_constraints.py::test_mold_capacity[1-False] PASSED            [  3%]
+tests/test_constraints.py::test_mold_capacity[2-True] PASSED             [  5%]
+tests/test_constraints.py::test_shared_mold_heuristic[1] PASSED          [  6%]
+tests/test_constraints.py::test_shared_mold_heuristic[2] PASSED          [  8%]
+tests/test_constraints.py::test_machine_overlap_even_with_two_molds PASSED [ 10%]
+tests/test_constraints.py::test_completed_operation_cannot_move PASSED   [ 11%]
+tests/test_constraints.py::test_ongoing_operation_cannot_migrate PASSED  [ 13%]
+tests/test_constraints.py::test_pause_and_resume_exact_duration PASSED   [ 15%]
+tests/test_constraints.py::test_overlapping_stops_not_double_counted PASSED [ 16%]
+tests/test_constraints.py::test_calendar_gaps_respected PASSED           [ 18%]
+tests/test_constraints.py::test_adjacent_calendar_windows_are_continuous PASSED [ 20%]
+tests/test_constraints.py::test_precedence_respected PASSED              [ 21%]
+tests/test_constraints.py::test_atc_does_not_reward_a_late_machine PASSED [ 23%]
+tests/test_constraints.py::test_invalid_task_fields_detected[duration-13] PASSED [ 25%]
+tests/test_constraints.py::test_invalid_task_fields_detected[setup-0] PASSED [ 26%]
+tests/test_constraints.py::test_invalid_task_fields_detected[end-13] PASSED [ 28%]
+tests/test_constraints.py::test_invalid_task_fields_detected[order_id-C2] PASSED [ 30%]
+tests/test_constraints.py::test_lack_of_room_is_not_heuristic_infeasibility_proof PASSED [ 31%]
+tests/test_constraints.py::test_monitor_thresholds PASSED                [ 33%]
+tests/test_constraints.py::test_invalid_references_and_event_duration PASSED [ 35%]
+tests/test_constraints.py::test_changes_track_new_and_removed_tasks PASSED [ 36%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-0] PASSED [ 38%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-1] PASSED [ 40%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-2] PASSED [ 41%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-3] PASSED [ 43%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-4] PASSED [ 45%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-5] PASSED [ 46%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-6] PASSED [ 48%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-7] PASSED [ 50%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-8] PASSED [ 51%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[EDD-9] PASSED [ 53%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-0] PASSED [ 55%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-1] PASSED [ 56%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-2] PASSED [ 58%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-3] PASSED [ 60%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-4] PASSED [ 61%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-5] PASSED [ 63%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-6] PASSED [ 65%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-7] PASSED [ 66%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-8] PASSED [ 68%]
+tests/test_constraints.py::test_heuristics_multiple_datasets[ATC-9] PASSED [ 70%]
+tests/test_deliverables.py::test_saved_synthetic_dataset_matches_generator PASSED [ 71%]
+tests/test_deliverables.py::test_python_sources_parse PASSED             [ 73%]
+tests/test_domain.py::test_reproducible_dataset PASSED                   [ 75%]
+tests/test_domain.py::test_csv_atomic PASSED                             [ 76%]
+tests/test_domain.py::test_heuristic_valid[EDD] PASSED                   [ 78%]
+tests/test_domain.py::test_heuristic_valid[ATC] PASSED                   [ 80%]
+tests/test_domain.py::test_event_replan[MACHINE_DOWN-M2] PASSED          [ 81%]
+tests/test_domain.py::test_event_replan[MACHINE_DELAY-M1] PASSED         [ 83%]
+tests/test_domain.py::test_event_replan[MOLD_UNAVAILABLE-MO1] PASSED     [ 85%]
+tests/test_domain.py::test_urgent_order PASSED                           [ 86%]
+tests/test_domain.py::test_invalid_plan_detected PASSED                  [ 88%]
+tests/test_domain.py::test_kpis_exact PASSED                             [ 90%]
+tests/test_domain.py::test_bad_references_and_precedence_cycle PASSED    [ 91%]
+tests/test_domain.py::test_event_cannot_go_back_in_time PASSED           [ 93%]
+tests/test_foundation.py::test_default_settings PASSED                   [ 95%]
+tests/test_foundation.py::test_custom_paths PASSED                       [ 96%]
+tests/test_foundation.py::test_empty_path_is_rejected PASSED             [ 98%]
+tests/test_foundation.py::test_sqlite_is_rejected PASSED                 [100%]
+
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_optimizer.py:2: OR-Tools absent : test CP-SAT impossible
+SKIPPED [1] tests\test_postgres.py:4: SQLAlchemy absent
+SKIPPED [1] tests\test_simulation.py:2: SimPy absent : simulation non executable
+======================== 60 passed, 3 skipped in 0.80s ========================
+
+Exit code: 0
+
+$ C:\Users\hp\Documents\intelligent-production-replanning\.venv\Scripts\python.exe -m pip check
+No broken requirements found.
+
+Exit code: 0
+
+$ C:\Users\hp\Documents\intelligent-production-replanning\.venv\Scripts\python.exe scripts/check_environment.py
+{
+  "python": "3.12.1",
+  "executable": "C:\\Users\\hp\\Documents\\intelligent-production-replanning\\.venv\\Scripts\\python.exe",
+  "installed": {
+    "pydantic": "2.14.3",
+    "python-dotenv": "1.2.4",
+    "pytest": "9.2.0"
+  },
+  "missing": [
+    "fastapi",
+    "uvicorn",
+    "sqlalchemy",
+    "psycopg",
+    "alembic",
+    "ortools",
+    "pandas",
+    "numpy",
+    "simpy",
+    "streamlit",
+    "plotly",
+    "httpx",
+    "python-multipart"
+  ],
+  "psql_in_path": false
+}
+
+Exit code: 0
+
+47 Python files parsed without syntax errors.

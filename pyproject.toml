@@ -1,0 +1,10 @@
+[project]
+name = "intelligent-production-replanning"
+version = "0.2.0"
+description = "Replanification industrielle PostgreSQL sur donnees synthetiques"
+requires-python = ">=3.12,<3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra -p no:cacheprovider"
