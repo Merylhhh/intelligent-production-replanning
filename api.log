@@ -1,0 +1,22 @@
+INFO:     127.0.0.1:63337 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63337 - "GET /api/twin HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61957 - "GET /api/twin HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61958 - "GET /api/schedules/current HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:61959 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61960 - "GET /api/events HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61961 - "GET /api/schedules/history HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62683 - "GET /api/twin HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62684 - "GET /api/schedules/current HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:62685 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62686 - "GET /api/events HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62687 - "GET /api/schedules/history HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54979 - "GET /api/twin HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54980 - "GET /api/schedules/current HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:62433 - "GET /api/molds HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62434 - "GET /api/schedules/current HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:62435 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62436 - "GET /api/products HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62437 - "GET /api/twin HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62438 - "GET /api/schedules/current HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:59468 - "GET /api/twin HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59470 - "GET /api/schedules/current HTTP/1.1" 404 Not Found
