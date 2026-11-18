@@ -1,5 +1,8 @@
 # Installation et verification du 12 novembre 2026
 
+> Constat historique : le contrôle actuel de CP-SAT réussit. Voir
+> [SENSOR-PIPELINE.md](SENSOR-PIPELINE.md) pour la validation et l’isolation du solveur.
+
 Cette note complete le rapport historique VALIDATION.md du 11 novembre.
 
 L'index Huawei a fourni les versions de FastAPI et permis l'installation de toutes

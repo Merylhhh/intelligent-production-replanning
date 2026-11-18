@@ -1,0 +1,25 @@
+Validation finale du 19 novembre 2026
+
+$ C:\Users\hp\Documents\intelligent-production-replanning\.venv\Scripts\python.exe scripts/run_tests.py -q
+........................................................................ [ 52%]
+..................................................................       [100%]
+============================== warnings summary ===============================
+tests/test_postgres.py::test_api_cycle
+  C:\Users\hp\Documents\intelligent-production-replanning\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+138 passed, 1 warning in 45.30s
+
+Exit code: 0
+
+$ C:\Users\hp\Documents\intelligent-production-replanning\.venv\Scripts\python.exe -m pip check
+No broken requirements found.
+
+Exit code: 0
+
+73 Python files parsed without syntax errors.
+
+Primary database: migration 0002, existing row counts/reference preserved; no demonstration telemetry inserted.
+
+Browser: 12 real pages without Streamlit exceptions; mobile document has no horizontal overflow (outputs/reliability/browser-results.json).

@@ -4,6 +4,7 @@ import streamlit as st
 from dashboard.components.client import api
 from dashboard.components.design import page_header,panel,label,badge,empty_state,flash
 from dashboard.components.presentation import event_rows
+from dashboard.components.telemetry import alert_policy
 
 
 def event_form(twin: dict) -> None:
@@ -72,6 +73,10 @@ def monitoring() -> None:
                 st.write(alert['description'])
                 st.caption('Action recommandée : '+alert['recommended_action'])
                 st.caption(f"Instant : {alert['time']} min · {alert.get('date','')}")
+                if alert.get('reading_id'):
+                    alert_policy(alert,'monitor-'+alert['id'])
+                else:
+                    st.caption('Origine : règles sur le jumeau numérique ; aucune acquisition matérielle directe.')
         if len(selected)>30:
             st.caption('Les 30 dernières alertes sont présentées ci-dessus. L’historique complet reste disponible ci-dessous.')
         with st.expander('Toutes les alertes enregistrées'):

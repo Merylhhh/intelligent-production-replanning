@@ -1,4 +1,4 @@
-# MVP Python 3.12. Versions exactes a figer apres validation de l'installation complete.
+# MVP Python 3.12. Installation Windows reproductible : requirements-lock-windows-py312.txt.
 pytest>=8,<10
 fastapi>=0.115,<1
 uvicorn>=0.30,<1
@@ -7,7 +7,7 @@ sqlalchemy>=2.0,<3
 psycopg[binary]>=3.2,<4
 alembic>=1.13,<2
 python-dotenv>=1,<2
-ortools>=9.10,<10
+ortools==9.10.4067
 pandas>=2.2,<3
 numpy>=1.26,<3
 simpy>=4.1,<5

@@ -9,6 +9,7 @@ from dashboard.components.design import (page_header,panel,section_title,resourc
                                          empty_state,COLORS,MACHINE_COLORS)
 from dashboard.components.charts import gantt,style_figure
 from dashboard.components.presentation import machine_state,mean_utilization
+from dashboard.components.telemetry import source_summary
 
 
 def overview() -> None:
@@ -17,10 +18,12 @@ def overview() -> None:
     orders = api('GET','/orders')
     events = api('GET','/events')
     history = api('GET','/schedules/history')
+    telemetry = api('GET','/telemetry/status')
     page_header('Tableau de bord','Une vue partagée des ressources, des engagements et du planning appliqué.')
     left,right = st.columns([5,1])
     source = 'Données synthétiques' if twin.get('synthetic') else 'Données de l’usine'
     left.caption(f"{source}  ·  Instant simulé : {twin['now']} min  ·  Révision {twin['revision']}")
+    st.caption(source_summary(telemetry))
     if right.button('Actualiser',icon=':material/refresh:',width='stretch'):
         st.rerun()
     if twin.get('applied_plan_stale'):

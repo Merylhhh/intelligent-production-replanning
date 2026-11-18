@@ -80,6 +80,9 @@ class Workflow:
         current = self.repo.current()
         previous = Plan.model_validate(current.plan) if current else None
         plan = generate(factory,request,previous)
+        if request.method=='CP-SAT':
+            from app.services.capabilities import record_solver_result
+            record_solver_result(plan)
         valid = plan.status in ("FEASIBLE","OPTIMAL")
         row = VersionRow(parent_id=current.id if current else None, event_id=event_id,
                          basis_revision=factory.revision,state="PROPOSED" if valid else "FAILED",
@@ -147,7 +150,8 @@ class Workflow:
                     running_operations=sorted(running),
                     waiting_orders=[o["id"] for o in data["orders"] if o["status"] == "PENDING"],
                     pending_operations=[op.id for op in factory.operations if op.id not in {t.operation_id for t in tasks if t.start < factory.now}],
-                    source="SYNTHETIC_SIMULATION")
+                    source="SYNTHETIC_SIMULATION" if factory.synthetic else "IMPORTED_FACTORY_DATA",
+                    hardware_connected=False)
         return data
 
     def compare(self, before_id: str, after_id: str) -> dict:

@@ -1,9 +1,9 @@
 # Intelligent Production Replanning
 
-> Mise a jour du 12 novembre : les dependances Python ont maintenant ete installees
-> via le miroir Huawei. Voir [le rapport d'installation](docs/INSTALLATION-2026-11-12.md)
-> pour les resultats actuels et le plantage natif CP-SAT restant a diagnostiquer.
-> Les mentions de dependances absentes ci-dessous decrivent la livraison initiale.
+> Mise à jour du 18 novembre : le parcours PostgreSQL/API/dashboard et CP-SAT est
+> vérifié. Le MVP inclut une ingestion de mesures simulées/importées, une détection
+> EWMA et une politique explicite de création des événements. Aucun capteur physique
+> n’est connecté. Voir [le guide du pipeline](docs/SENSOR-PIPELINE.md).
 
 Application locale de planification et replanification d'une usine fictive de pieces
 plastiques : **4 machines, 6 moules, 6 produits et 12 commandes**.
@@ -14,29 +14,33 @@ agent RL n'est requis. PostgreSQL est la seule base applicative.
 
 ## Etat de livraison et validation
 
-Le noyau metier EDD/ATC et les quatre types d'evenement sont executes et testes.
-Le code CP-SAT, SQLAlchemy/Psycopg, Alembic, FastAPI, SimPy et Streamlit est fourni,
-mais leur execution integree n'a pas pu etre verifiee sur ce poste : dependances
-absentes, telechargement PyPI en echec et aucun serveur PostgreSQL detecte.
-**La demonstration complete avec persistance n'est donc pas encore certifiee.**
+Le parcours complet est testé sur une base PostgreSQL distincte : seed, génération
+CP-SAT, acceptation initiale, mesures simulées, détection, événement, replanification,
+comparaison et acceptation. Le solveur natif s’exécute dans un processus isolé : un
+plantage ou un dépassement de délai produit UNKNOWN sans arrêter FastAPI ni remplacer
+la référence. Il n’existe pas de remplacement silencieux de CP-SAT par une heuristique.
 
-Resultats mesures : [docs/VALIDATION.md](docs/VALIDATION.md).
+Les versions installées et testées sur Windows/Python 3.12 sont conservées dans
+`requirements-lock-windows-py312.txt`. Les anciens rapports du 11 et du 12 novembre
+restent historiques ; ils ne décrivent plus les résultats actuels.
+
+Résultats actuels : [rapport de validation](docs/validation-2026-11-19.txt).
+Les anciens résultats sont conservés dans [docs/VALIDATION.md](docs/VALIDATION.md).
 L'ancien README avec conflit Git est conserve dans
 [docs/archives/README.initial.md](docs/archives/README.initial.md).
-L'index Git n'a pas ete modifie ; son conflit preexistant reste a resoudre lors
-d'une operation Git distincte.
+L’index Git n’est pas modifié par les scripts d’installation ou de validation.
 
 ## Architecture des sept phases
 
 | Phase | Implementation |
 |---|---|
-| 1. Collecte | Generation reproductible, import CSV UTF-8, contrats Pydantic |
-| 2. Stockage | Validation croisee, 11 tables PostgreSQL, Alembic, jumeau numerique |
-| 3. Surveillance | Regles de panne, arret long, retard, risque deadline, moule et donnees invalides |
-| 4. Evenements | Les 4 types, analyse d'impact, statut et historique |
+| 1. Collecte | Dataset, commandes CSV, mesures horodatées simulées ou importées, Pydantic |
+| 2. Stockage | 13 tables PostgreSQL, migrations 0001/0002, état EWMA persistant, jumeau |
+| 3. Surveillance | Règles industrielles et capteurs, EWMA, preuve des alertes |
+| 4. Evenements | 4 types, impact, politique explicite, confirmation et traçabilité mesure/alerte/événement |
 | 5. Replanification | CP-SAT, EDD, ATC ; passe fige, interruption/reprise et SimPy |
 | 6. Validation | Controle independant, KPI, comparaison A/B, acceptation ou rejet |
-| 7. Application | 11 vues Streamlit, Gantt Plotly, formulaires API et exports CSV |
+| 7. Application | 12 vues Streamlit, graphiques EWMA, provenance, capacités, Gantt et exports |
 
 Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [docs/API.md](docs/API.md) et [docs/LIVRAISON.md](docs/LIVRAISON.md).
@@ -56,8 +60,11 @@ if (-not (Test-Path .venv\Scripts\python.exe)) { py -3.12 -m venv .venv }
 ```
 
 L'activation du venv est facultative avec ces commandes. Si PyPI reste inaccessible,
-ne pas supprimer l'environnement. Les versions exactes du stack complet restent a
-figer apres une installation integree reussie. Une fois installee, l'application
+ne pas supprimer l'environnement. Pour reproduire l’environnement Windows vérifié,
+utiliser `-r requirements-lock-windows-py312.txt` à la place de requirements.txt.
+Le miroir Huawei peut être sélectionné avec
+`--index-url https://repo.huaweicloud.com/repository/pypi/simple/`.
+Une fois installee, l'application
 n'a besoin ni d'Internet ni d'API payante pour fonctionner.
 
 ### PostgreSQL
@@ -132,6 +139,17 @@ Les tests d'integration exigent une `TEST_DATABASE_URL` distincte dont le nom fi
 par `_test`. Les migrations sont appliquees a cette base ; chaque test annule ses
 donnees par rollback. Aucun repli SQLite n'existe.
 
+Pour préparer et utiliser automatiquement cette base distincte :
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_tests.py -q
+```
+
+Si TEST_DATABASE_URL est absent ou contient encore les exemples entre chevrons,
+ce script dérive un nom finissant par `_test` avec les identifiants locaux, sans
+les afficher ni modifier `.env`. Le rôle doit pouvoir créer cette base ; sinon,
+créer la base de test manuellement et renseigner une URL de test valide.
+
 ## Execution possible immediatement sans serveur
 
 ```powershell
@@ -171,13 +189,21 @@ Copier `wheelhouse` sur le poste cible, puis :
    independamment les contraintes puis applique le nouveau plan.
 9. Consulter l'historique et exporter les CSV.
 
-Alternative automatisee sur une usine initialisee sans planning applique :
+Vérification automatisée recommandée, sans modifier l’usine principale :
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/demo.py
+.\.venv\Scripts\python.exe scripts/demo_sensor_pipeline.py --accept-demo-plans
 ```
 
-Ce script accepte les deux propositions dans le cadre explicite de la demonstration.
+Ce script utilise l’API et PostgreSQL sur la base de test, simule 18 mesures avec
+arrêt de M2 et réalise les deux décisions ACCEPT explicitement autorisées par l’option.
+Ses données sont annulées en fin de démonstration. Le rapport est écrit dans outputs/reliability/.
+
+Dans l’interface, la page **Sources et capteurs simulés** permet de générer une
+séquence normale, une dérive thermique ou un arrêt, puis d’examiner les mesures,
+la courbe EWMA, les alertes et leur justification. Le mode par défaut est **REVIEW**.
+La confirmation d’une alerte crée un événement ; aucune proposition n’est acceptée
+automatiquement. Le guide détaille le mode optionnel **AUTO_STOP** et ses restrictions.
 
 ## Limites
 
@@ -190,4 +216,5 @@ Ce script accepte les deux propositions dans le cadre explicite de la demonstrat
 - Accepter un plan a jour avant un nouvel evenement/import si la reference est obsolete.
 - EDD/ATC ne garantissent pas une amelioration ; un echec heuristique est UNKNOWN.
 - Seul CP-SAT OPTIMAL certifie l'optimalite du modele et de ses poids.
-- RL/Gymnasium, SPC/CUSUM/EWMA, Isolation Forest, capteurs, OPC UA et MES/ERP restent futurs.
+- EWMA est implémenté avec une référence configurable non calibrée sur une usine réelle.
+- RL/Gymnasium, CUSUM, Isolation Forest, capteurs physiques, OPC UA et MES/ERP restent futurs.

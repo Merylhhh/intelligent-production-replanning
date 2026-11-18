@@ -23,6 +23,17 @@ Swagger : `/docs`. Routes metier prefixees par `/api`.
 | POST | /simulation | Simulation SimPy sans application du scenario |
 | GET | /exports/{version_id}/schedule | Planning CSV |
 | GET | /exports/{version_id}/kpis | KPI CSV |
+| GET | /capabilities | Fonctions implémentées/futures et provenance |
+| POST | /diagnostics/cp-sat | Test natif sans modifier l’usine |
+| POST | /telemetry/simulate, /telemetry/ingest | Génération/ingestion réellement persistée |
+| GET | /telemetry/readings, /telemetry/status, /telemetry/alerts | Mesures, sources et preuves de détection |
+| POST | /telemetry/alerts/{alert_id}/event | Confirmation explicite et idempotente d’événement |
+
+Depuis la migration 0002, `/health` vérifie aussi la version du schéma et retourne
+503 avec `migration_required` si une mise à niveau est nécessaire. Les alertes
+disposent de champs additionnels reading_id/policy. Les sources acceptées pour les
+mesures sont SIMULATED et IMPORTED ; LIVE n’est pas une capacité disponible.
+Voir [le guide du pipeline](SENSOR-PIPELINE.md) pour les règles et formules.
 
 Creations : HTTP 201. FAILED est une tentative persistee, pas une erreur de transport :
 examiner `state` et `plan.status`. Validation : 422 ; ressource inconnue : 404 ;

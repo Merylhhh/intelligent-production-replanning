@@ -1,7 +1,7 @@
 """Modele relationnel PostgreSQL. Les payloads JSONB portent les contrats versions."""
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import String, Integer, ForeignKey, CheckConstraint, DateTime, Text
+from sqlalchemy import String, Integer, ForeignKey, CheckConstraint, DateTime, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -106,4 +106,34 @@ class AlertRow(Base):
     __tablename__ = "monitoring_alerts"
     id: Mapped[str] = mapped_column(String(100), primary_key=True, default=identifier)
     event_id: Mapped[str | None] = mapped_column(ForeignKey("events.id"), nullable=True)
+    reading_id: Mapped[str | None] = mapped_column(ForeignKey('sensor_readings.id'),nullable=True,index=True)
+    dedup_key: Mapped[str | None] = mapped_column(String(250),unique=True,nullable=True)
+    policy: Mapped[dict] = mapped_column(JSONB,default=dict,server_default='{}')
     payload: Mapped[dict] = mapped_column(JSONB)
+
+
+class SensorReadingRow(Base):
+    __tablename__ = 'sensor_readings'
+    id: Mapped[str] = mapped_column(String(100),primary_key=True)
+    machine_id: Mapped[str] = mapped_column(ForeignKey('machines.id'),index=True)
+    source: Mapped[str] = mapped_column(String(20))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),index=True)
+    planning_time: Mapped[int] = mapped_column(Integer)
+    payload: Mapped[dict] = mapped_column(JSONB)
+    analysis: Mapped[dict] = mapped_column(JSONB)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    __table_args__ = (UniqueConstraint('machine_id','source','observed_at',name='uq_sensor_observation'),
+                     CheckConstraint("source IN ('SIMULATED','IMPORTED')",name='ck_sensor_source'),
+                     CheckConstraint('planning_time >= 0',name='ck_sensor_time'))
+
+
+class DetectorStateRow(Base):
+    __tablename__ = 'sensor_detector_states'
+    id: Mapped[str] = mapped_column(String(130),primary_key=True)
+    machine_id: Mapped[str] = mapped_column(ForeignKey('machines.id'))
+    source: Mapped[str] = mapped_column(String(20))
+    last_reading_id: Mapped[str] = mapped_column(ForeignKey('sensor_readings.id'))
+    last_timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    config: Mapped[dict] = mapped_column(JSONB)
+    state: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (UniqueConstraint('machine_id','source',name='uq_detector_stream'),)

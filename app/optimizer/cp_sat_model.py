@@ -1,10 +1,37 @@
 """Ordonnancement flexible CP-SAT avec ressources partagees et passe fige."""
 from time import perf_counter
+import json
+import subprocess
+import sys
+from app.config import PROJECT_ROOT
 from app.schemas.domain import Factory, Plan, SolveRequest, production_duration
 from app.optimizer.resources import blocked, eligible, frozen_tasks, make_task
 
 
 def solve_cp_sat(factory: Factory, request: SolveRequest, previous: Plan | None = None) -> Plan:
+    """Isoler les DLL natives : un plantage ne doit pas arreter le backend FastAPI."""
+    started = perf_counter()
+    payload = dict(factory=factory.model_dump(mode='json'),request=request.model_dump(mode='json'),
+                   previous=previous.model_dump(mode='json') if previous else None)
+    try:
+        child = subprocess.run([sys.executable,'-m','app.optimizer.worker'],
+            input=json.dumps(payload),capture_output=True,text=True,encoding='utf-8',
+            cwd=PROJECT_ROOT,timeout=request.seconds+20,check=False)
+        if child.returncode:
+            explanation = f'Processus CP-SAT interrompu (code {child.returncode}). Reference conservee.'
+        else:
+            result = Plan.model_validate_json(child.stdout)
+            result.computation_seconds = perf_counter()-started
+            return result
+    except subprocess.TimeoutExpired:
+        explanation = 'Delai CP-SAT et demarrage depasse ; processus arrete, reference conservee.'
+    except (OSError,ValueError):
+        explanation = 'Processus CP-SAT indisponible ou reponse invalide ; reference conservee.'
+    return Plan(status='UNKNOWN',method='CP-SAT',computation_seconds=perf_counter()-started,
+                explanation=[explanation])
+
+
+def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None = None) -> Plan:
     from ortools.sat.python import cp_model
     started = perf_counter()
     model = cp_model.CpModel()

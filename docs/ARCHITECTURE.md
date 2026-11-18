@@ -1,5 +1,8 @@
 # Architecture, modele industriel et KPI
 
+> Mise à jour : mesures horodatées, EWMA, politique et validation complète sont
+> décrites dans [SENSOR-PIPELINE.md](SENSOR-PIPELINE.md). La migration courante est 0002.
+
 ## Perimetre
 
 L'image represente la cible fonctionnelle. Le MVP implemente des regles de detection,
@@ -33,6 +36,8 @@ flowchart LR
 - `repositories/factory_repository.py` : acces SQL isole et reconstruction du jumeau.
 - `services/workflow.py` : orchestration transactionnelle et decisions humaines.
 - `monitoring/rules.py` : alertes a seuils configurables.
+- `monitoring/ewma.py` et `policy.py` : détection statistique incrémentale et décision expliquée.
+- `services/telemetry_service.py` : ingestion, sources, stockage, alertes et événements liés.
 - `services/event_service.py` : analyse et application pure des perturbations.
 - `optimizer/` : CP-SAT, EDD, ATC, ressources et operations figees.
 - `validation/plans.py` : verification independante du solveur.
@@ -56,6 +61,8 @@ flowchart LR
 | machine_history | FK machines et events, historique des perturbations |
 | planning_validations | FK version, ACCEPT/REJECT, commentaire et date |
 | monitoring_alerts | FK evenement optionnelle, type, gravite, date et recommandation |
+| sensor_readings | FK machine, source, horodatage, minute, valeurs et analyse EWMA |
+| sensor_detector_states | État et configuration EWMA persistants par machine/source |
 
 Les attributs industriels JSONB sont valides par Pydantic avant ecriture. Les liens
 structurants disposent de contraintes relationnelles ; les compatibilites internes
@@ -153,7 +160,7 @@ modele et son horizon fini. Aucune proposition non valide n'est appliquee.
 | Temps d'arret | Union des pannes machine intersectee avec calendrier et [0,makespan[ |
 | Stabilite | 1 - operations communes modifiees / operations communes |
 | Modifications | Ajouts, retraits, changements de ressource, debut, fin ou pauses |
-| Calcul | perf_counter autour du calcul, hors persistance et rendu |
+| Calcul | perf_counter autour du calcul et du processus CP-SAT, hors persistance et rendu |
 | Livraison a temps | Commandes finissant avant ou a deadline / commandes du snapshot |
 
 Les arrets superposes ne sont pas comptes deux fois. Une fermeture de calendrier
@@ -171,8 +178,9 @@ Le journal contient START, END, DELAY, STOP, RESUME et RESOURCE_DOWN/UP. La simu
 what-if ne modifie pas le jumeau ou le planning applique. Les operations non terminees
 a l'horizon sont signalees.
 
-`monitoring.interfaces.Detector` est un contrat d'extension. SPC, CUSUM, EWMA,
-Isolation Forest, Gymnasium, PPO/DQN, capteurs, OPC UA et ERP ne sont pas implementes.
+`monitoring.interfaces.Detector` est un contrat d'extension. EWMA est implémenté dans
+le pipeline de mesures ; CUSUM, Isolation Forest, Gymnasium, PPO/DQN, capteurs physiques,
+OPC UA et ERP ne sont pas implementes.
 Leurs futurs adaptateurs devront fournir les memes contrats de donnees valides.
 
 ## References techniques

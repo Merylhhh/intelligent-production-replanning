@@ -15,33 +15,6 @@ from app.services.workflow import Workflow, ConflictError
 from app.schemas.domain import SolveRequest, EventInput
 
 
-@pytest.fixture
-def db(monkeypatch):
-    settings = load_settings()
-    url = settings.test_database_url
-    if not url or '<' in url:
-        pytest.skip('TEST_DATABASE_URL absent ou non configure ; aucune base de remplacement')
-    parsed = make_url(url)
-    if parsed.drivername != 'postgresql+psycopg' or not (parsed.database or '').endswith('_test'):
-        pytest.fail('La base de test doit etre PostgreSQL et son nom doit finir par _test')
-    if settings.database_url and parsed.database == make_url(settings.database_url).database:
-        pytest.fail('La base de test doit etre distincte de la base principale')
-    monkeypatch.setenv('DATABASE_URL',url)
-    config = Config(str(PROJECT_ROOT/'alembic.ini'))
-    command.upgrade(config,'head')
-    engine = create_engine(url,hide_parameters=True,connect_args={'connect_timeout':5})
-    # Every test rolls back, without DROP DATABASE or TRUNCATE.
-    with engine.connect() as connection:
-        transaction = connection.begin()
-        session = Session(bind=connection,join_transaction_mode='create_savepoint',expire_on_commit=False)
-        try:
-            yield session
-        finally:
-            session.close()
-            transaction.rollback()
-    engine.dispose()
-
-
 def test_migration_tables_and_relations(db):
     tables = set(inspect(db.connection()).get_table_names())
     assert set(Base.metadata.tables) <= tables
@@ -49,6 +22,13 @@ def test_migration_tables_and_relations(db):
     flow = Workflow(db)
     assert len(flow.seed().orders) == 12
     assert len(flow.seed().orders) == 12
+
+
+def test_migration_matches_sqlalchemy_models(db):
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+    differences=compare_metadata(MigrationContext.configure(db.connection()),Base.metadata)
+    assert differences==[]
 
 
 def test_accept_reject_and_replanning(db):

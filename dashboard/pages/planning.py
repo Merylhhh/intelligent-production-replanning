@@ -150,6 +150,9 @@ def reoptimization() -> None:
         st.subheader('Analyse de la perturbation')
         analysis = event.get('analysis',{})
         st.write(analysis.get('reason','Analyse en attente.'))
+        if analysis.get('origin')=='SENSOR_POLICY':
+            st.info('Événement issu des mesures '+analysis.get('source','')+' · '+analysis.get('policy_reason',''))
+            st.caption(analysis.get('assumption',''))
         impacted = analysis.get('affected_operations',[])
         a,b,c = st.columns(3)
         a.metric('Opérations impactées',len(impacted))
