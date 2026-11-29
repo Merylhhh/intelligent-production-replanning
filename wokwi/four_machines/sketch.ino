@@ -1,0 +1,82 @@
+// Four simulated machines. Each reading comes from its own Wokwi components.
+#include <WiFi.h>
+#include <PubSubClient.h>
+#include <Wire.h>
+#include <OneWire.h>
+#include <DallasTemperature.h>
+#include <Adafruit_MPU6050.h>
+#include <Adafruit_Sensor.h>
+
+// Replace this with the same unique, public topic prefix used by the connector.
+const char* TOPIC_PREFIX = "ipr-demo/REMPLACER-PAR-ID-UNIQUE";
+const char* MACHINE_IDS[] = {"M1", "M2", "M3", "M4"};
+const int SWITCH_PINS[] = {13, 14, 25, 27};
+const unsigned long INTERVAL_MS = 60000; // one simulated minute per sample
+
+WiFiClient wifi;
+PubSubClient mqtt(wifi);
+TwoWire secondBus = TwoWire(1);
+OneWire wire1(18), wire2(19), wire3(23), wire4(5);
+DallasTemperature sensor1(&wire1), sensor2(&wire2), sensor3(&wire3), sensor4(&wire4);
+DallasTemperature* temperatures[] = {&sensor1, &sensor2, &sensor3, &sensor4};
+Adafruit_MPU6050 imus[4];
+bool imuReady[4];
+unsigned long previous = 0;
+bool firstSample = true;
+unsigned long sampleIndex = 0;
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin(21, 22);
+  secondBus.begin(16, 17);
+  for (int i = 0; i < 4; i++) {
+    pinMode(SWITCH_PINS[i], INPUT_PULLUP);
+    temperatures[i]->begin();
+    TwoWire* bus = i < 2 ? &Wire : &secondBus;
+    uint8_t address = i % 2 == 0 ? 0x68 : 0x69;
+    imuReady[i] = imus[i].begin(address, bus);
+    if (!imuReady[i]) { Serial.print(MACHINE_IDS[i]); Serial.println(": MPU6050 absent"); }
+  }
+  WiFi.begin("Wokwi-GUEST", "", 6);
+  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print('.'); }
+  mqtt.setServer("broker.hivemq.com", 1883);
+  mqtt.setBufferSize(512);
+  Serial.println("\nWiFi connected; virtual sensor inputs only.");
+}
+
+void loop() {
+  if (!mqtt.connected()) {
+    String clientId = "wokwi-ipr-" + String((uint32_t)esp_random(), HEX);
+    if (!mqtt.connect(clientId.c_str())) { delay(5000); return; }
+    Serial.println("MQTT connected");
+  }
+  mqtt.loop();
+  if (!firstSample && millis() - previous < INTERVAL_MS) { delay(10); return; }
+  firstSample = false;
+  previous = millis();
+  for (int i = 0; i < 4; i++) {
+    temperatures[i]->requestTemperatures();
+    float temp = temperatures[i]->getTempCByIndex(0);
+    if (temp == DEVICE_DISCONNECTED_C || temp < -50 || temp > 125) {
+      Serial.print(MACHINE_IDS[i]); Serial.println(": temperature sensor unavailable");
+      continue;
+    }
+    const bool running = digitalRead(SWITCH_PINS[i]) == HIGH;
+    char payload[240];
+    if (imuReady[i]) {
+      sensors_event_t acceleration, rotation, sensorTemp;
+      imus[i].getEvent(&acceleration, &rotation, &sensorTemp);
+      snprintf(payload, sizeof(payload), "{\"sample_index\":%lu,\"temperature_c\":%.2f,\"acceleration_x_m_s2\":%.3f,\"acceleration_y_m_s2\":%.3f,\"acceleration_z_m_s2\":%.3f,\"running\":%s}",
+               sampleIndex, temp, acceleration.acceleration.x, acceleration.acceleration.y,
+               acceleration.acceleration.z, running ? "true" : "false");
+    } else {
+      snprintf(payload, sizeof(payload), "{\"sample_index\":%lu,\"temperature_c\":%.2f,\"running\":%s}", sampleIndex, temp, running ? "true" : "false");
+    }
+    String topic = String(TOPIC_PREFIX) + "/" + MACHINE_IDS[i];
+    if (mqtt.publish(topic.c_str(), payload, false)) {
+      Serial.print(MACHINE_IDS[i]); Serial.print(" "); Serial.println(payload);
+    } else { Serial.print(MACHINE_IDS[i]); Serial.println(": publish failed"); }
+    mqtt.loop();
+  }
+  sampleIndex++;
+}
