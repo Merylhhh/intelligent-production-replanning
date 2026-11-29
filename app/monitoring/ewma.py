@@ -37,7 +37,7 @@ def evaluate(reading: Reading, config: MonitorConfig, previous: dict | None = No
               'Examiner la derive ; confirmer un arret preventif avant replanification.',
               dict(ewma=value,lower=lower,upper=upper,n=n,consecutive=count,alpha=config.alpha,
                    target=config.target_temperature,baseline_sigma=config.baseline_sigma))
-    if not reading.running and not state.get('stopped',False):
+    if reading.running is False and not state.get('stopped',False):
         alert('SENSOR_STOP','HIGH','Arret signale par une mesure '+reading.source.lower()+'.',
               'Verifier les operations impactees et declarer une indisponibilite estimee.',
               dict(running=False,current_a=reading.current_a,assumed_stop_minutes=config.stop_minutes))
@@ -48,7 +48,9 @@ def evaluate(reading: Reading, config: MonitorConfig, previous: dict | None = No
               dict(temperature_c=reading.temperature_c,threshold=config.temperature_limit))
     # Rearm only after returning within the control limits, not on a single unconfirmed point.
     active = (state.get('ewma_active',False) or confirmed) if outside else False
-    state.update(n=n,ewma=value,outside_count=count,ewma_active=active,stopped=not reading.running,hot=hot)
+    state.update(n=n,ewma=value,outside_count=count,ewma_active=active,hot=hot)
+    if reading.running is not None:
+        state['stopped'] = not reading.running
     analysis = dict(ewma=value,lower=lower,upper=upper,n=n,warmup=n<=config.warmup,
                     outside=outside,confirmed=confirmed,baseline='CONFIGURED_REFERENCE')
     return Evaluation(state,analysis,alerts)

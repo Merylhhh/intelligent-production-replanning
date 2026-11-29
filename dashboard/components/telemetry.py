@@ -12,7 +12,7 @@ def alert_policy(alert: dict, key: str) -> None:
     policy = alert.get('policy') or {}
     if not policy:
         return
-    source = 'Simulée' if alert.get('source')=='SIMULATED' else 'Importée manuellement'
+    source = 'Simulée' if alert.get('source')=='SIMULATED' else 'Importée / simulateur externe'
     st.caption(f"Source : {source} · Détecteur : {alert.get('detector','Règle')} · Mesure : {alert.get('reading_id','—')}")
     st.write('**Décision :** '+POLICY_LABELS.get(policy.get('status'),policy.get('status','À examiner')))
     st.write(policy.get('reason',''))

@@ -10,7 +10,7 @@ from dashboard.components.telemetry import alert_policy,source_summary
 
 
 def sensors() -> None:
-    page_header('Sources et capteurs simulés','Mesures horodatées → ingestion → PostgreSQL → règles et EWMA → événement justifié → validation humaine.')
+    page_header('Sources et capteurs simulés','Mesures simulées ou importées → PostgreSQL → règles et EWMA → validation humaine.')
     twin = api('GET','/twin')
     status = api('GET','/telemetry/status')
     st.info(source_summary(status),icon=':material/info:')
@@ -81,6 +81,7 @@ def sensors() -> None:
                 figure.update_yaxes(title='Température (°C)')
                 st.plotly_chart(style_figure(figure,350),width='stretch',key='sensor-ewma')
                 st.caption('EWMAₜ = λ × mesureₜ + (1 − λ) × EWMAₜ₋₁. Une alerte statistique signale une dérive, pas une panne certaine.')
+            st.caption('Les champs vides indiquent une mesure non fournie ; ils ne représentent ni zéro ni un arrêt.')
             st.dataframe(pd.DataFrame([{'Horodatage':r['timestamp'],'Source':r['source'],'Minute simulée':r['time'],
                 'Température (°C)':r['temperature_c'],'Vibration (mm/s)':r['vibration_mm_s'],'Courant (A)':r['current_a'],
                 'En marche':r['running'],'EWMA':r['analysis']['ewma'],'Phase de chauffe':r['analysis']['warmup']} for r in readings]),width='stretch',hide_index=True)
