@@ -1,5 +1,8 @@
 # Intelligent Production Replanning
 
+Pour connecter un capteur de température simulé en ligne, consulter
+[Wokwi et le connecteur MQTT](docs/WOKWI-MQTT.md).
+
 > Mise à jour du 18 novembre : le parcours PostgreSQL/API/dashboard et CP-SAT est
 > vérifié. Le MVP inclut une ingestion de mesures simulées/importées, une détection
 > EWMA et une politique explicite de création des événements. Aucun capteur physique
