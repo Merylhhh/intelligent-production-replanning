@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / 'outputs' / 'wokwi-four-machines'
 CLI = ROOT / 'outputs' / 'wokwi-tools' / 'wokwi-cli.exe'
 BRIDGES = ROOT / 'scripts' / 'wokwi_four_bridges.py'
+SCENARIO = ROOT / 'wokwi' / 'four_machines' / 'factory.scenario.yaml'
 
 
 def main():
@@ -26,6 +28,9 @@ def main():
     if not CLI.is_file() or not (PROJECT / '.pio/build/esp32dev/firmware.bin').is_file():
         print('Wokwi CLI or compiled firmware is missing.', file=sys.stderr)
         return 2
+    # The generated project may contain an older, longer scenario. Always use
+    # the maintained version, which fits a typical free Wokwi session.
+    shutil.copyfile(SCENARIO, PROJECT / 'factory.scenario.yaml')
     topic = (PROJECT / 'topic-prefix.txt').read_text(encoding='ascii').strip()
     try:
         response = httpx.get(args.api.rstrip('/') + '/health', timeout=5, trust_env=False)
