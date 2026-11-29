@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "author": "Intelligent Production Replanning",
+  "editor": "wokwi",
+  "parts": [
+    {"type":"board-esp32-devkit-c-v4","id":"esp","top":0,"left":0,"attrs":{}},
+    {"type":"wokwi-ds18b20","id":"temp1","top":-220,"left":250,"attrs":{"temperature":"60"}},
+    {"type":"wokwi-ds18b20","id":"temp2","top":-220,"left":370,"attrs":{"temperature":"60"}},
+    {"type":"wokwi-ds18b20","id":"temp3","top":-220,"left":490,"attrs":{"temperature":"60"}},
+    {"type":"wokwi-ds18b20","id":"temp4","top":-220,"left":610,"attrs":{"temperature":"60"}},
+    {"type":"wokwi-mpu6050","id":"imu1","top":-90,"left":250,"attrs":{}},
+    {"type":"wokwi-mpu6050","id":"imu2","top":-90,"left":370,"attrs":{}},
+    {"type":"wokwi-mpu6050","id":"imu3","top":-90,"left":490,"attrs":{}},
+    {"type":"wokwi-mpu6050","id":"imu4","top":-90,"left":610,"attrs":{}},
+    {"type":"wokwi-slide-switch","id":"switch1","top":100,"left":250,"attrs":{"value":"1","bounce":"0"}},
+    {"type":"wokwi-slide-switch","id":"switch2","top":100,"left":370,"attrs":{"value":"1","bounce":"0"}},
+    {"type":"wokwi-slide-switch","id":"switch3","top":100,"left":490,"attrs":{"value":"1","bounce":"0"}},
+    {"type":"wokwi-slide-switch","id":"switch4","top":100,"left":610,"attrs":{"value":"1","bounce":"0"}},
+    {"type":"wokwi-resistor","id":"r1","top":-170,"left":255,"rotate":90,"attrs":{"value":"4.7k"}},
+    {"type":"wokwi-resistor","id":"r2","top":-170,"left":375,"rotate":90,"attrs":{"value":"4.7k"}},
+    {"type":"wokwi-resistor","id":"r3","top":-170,"left":495,"rotate":90,"attrs":{"value":"4.7k"}},
+    {"type":"wokwi-resistor","id":"r4","top":-170,"left":615,"rotate":90,"attrs":{"value":"4.7k"}}
+  ],
+  "connections": [
+    ["temp1:VCC","esp:3V3","red",[]],["temp1:GND","esp:GND.1","black",[]],["temp1:DQ","esp:18","green",[]],["r1:1","temp1:VCC","red",[]],["r1:2","temp1:DQ","green",[]],
+    ["temp2:VCC","esp:3V3","red",[]],["temp2:GND","esp:GND.1","black",[]],["temp2:DQ","esp:19","green",[]],["r2:1","temp2:VCC","red",[]],["r2:2","temp2:DQ","green",[]],
+    ["temp3:VCC","esp:3V3","red",[]],["temp3:GND","esp:GND.1","black",[]],["temp3:DQ","esp:23","green",[]],["r3:1","temp3:VCC","red",[]],["r3:2","temp3:DQ","green",[]],
+    ["temp4:VCC","esp:3V3","red",[]],["temp4:GND","esp:GND.1","black",[]],["temp4:DQ","esp:5","green",[]],["r4:1","temp4:VCC","red",[]],["r4:2","temp4:DQ","green",[]],
+    ["imu1:VCC","esp:3V3","red",[]],["imu1:GND","esp:GND.1","black",[]],["imu1:SDA","esp:21","blue",[]],["imu1:SCL","esp:22","yellow",[]],["imu1:AD0","esp:GND.1","black",[]],
+    ["imu2:VCC","esp:3V3","red",[]],["imu2:GND","esp:GND.1","black",[]],["imu2:SDA","esp:21","blue",[]],["imu2:SCL","esp:22","yellow",[]],["imu2:AD0","esp:3V3","red",[]],
+    ["imu3:VCC","esp:3V3","red",[]],["imu3:GND","esp:GND.1","black",[]],["imu3:SDA","esp:16","blue",[]],["imu3:SCL","esp:17","yellow",[]],["imu3:AD0","esp:GND.1","black",[]],
+    ["imu4:VCC","esp:3V3","red",[]],["imu4:GND","esp:GND.1","black",[]],["imu4:SDA","esp:16","blue",[]],["imu4:SCL","esp:17","yellow",[]],["imu4:AD0","esp:3V3","red",[]],
+    ["switch1:2","esp:13","green",[]],["switch1:1","esp:GND.1","black",[]],
+    ["switch2:2","esp:14","green",[]],["switch2:1","esp:GND.1","black",[]],
+    ["switch3:2","esp:25","green",[]],["switch3:1","esp:GND.1","black",[]],
+    ["switch4:2","esp:27","green",[]],["switch4:1","esp:GND.1","black",[]],
+    ["esp:TX","$serialMonitor:RX","",[]],["esp:RX","$serialMonitor:TX","",[]]
+  ],
+  "dependencies": {}
+}
