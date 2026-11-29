@@ -5,7 +5,9 @@
   "parts": [
     { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
     { "type": "wokwi-ds18b20", "id": "temp", "top": -105, "left": 220, "attrs": { "temperature": "60" } },
-    { "type": "wokwi-resistor", "id": "r1", "top": -58, "left": 174, "rotate": 90, "attrs": { "value": "4.7k" } }
+    { "type": "wokwi-resistor", "id": "r1", "top": -58, "left": 174, "rotate": 90, "attrs": { "value": "4.7k" } },
+    { "type": "wokwi-mpu6050", "id": "imu", "top": -190, "left": 340, "attrs": {} },
+    { "type": "wokwi-slide-switch", "id": "machine", "top": 135, "left": 215, "attrs": { "value": "1", "bounce": "0" } }
   ],
   "connections": [
     [ "temp:VCC", "esp:3V3", "red", [] ],
@@ -13,6 +15,12 @@
     [ "temp:DQ", "esp:15", "green", [] ],
     [ "r1:1", "temp:VCC", "red", [] ],
     [ "r1:2", "temp:DQ", "green", [] ],
+    [ "imu:VCC", "esp:3V3", "red", [] ],
+    [ "imu:GND", "esp:GND.1", "black", [] ],
+    [ "imu:SDA", "esp:21", "blue", [] ],
+    [ "imu:SCL", "esp:22", "yellow", [] ],
+    [ "machine:2", "esp:27", "green", [] ],
+    [ "machine:1", "esp:GND.1", "black", [] ],
     [ "esp:TX", "$serialMonitor:RX", "", [] ],
     [ "esp:RX", "$serialMonitor:TX", "", [] ]
   ],
