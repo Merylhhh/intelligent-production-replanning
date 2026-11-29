@@ -1,11 +1,12 @@
 # Capteur de température Wokwi et connecteur MQTT
 
-Le prototype utilise une température **simulée** DS18B20 avec un ESP32 virtuel :
+Le prototype utilise un DS18B20, un MPU6050 et un interrupteur **simulés** avec un ESP32 virtuel :
 
 `Wokwi → broker MQTT public → connecteur Python local → FastAPI → PostgreSQL → EWMA / alertes → Streamlit`.
 
-Il ne connecte aucun capteur physique. Température seule : courant, vibration et état
-marche sont absents (`null`), pas inventés. Une température élevée ne crée pas une
+Il ne connecte aucun capteur physique. Le MPU6050 fournit une accélération en m/s²,
+pas une vitesse vibratoire en mm/s. Le commutateur représente un état marche/arrêt.
+Courant et vitesse vibratoire restent absents (`null`), pas inventés. Une température élevée ne crée pas une
 panne automatiquement. La politique `REVIEW` exige une décision humaine.
 
 ## Préparation locale
@@ -38,7 +39,8 @@ permet d'examiner l'impact d'un événement ; il n'est pas requis pour enregistr
 2. Copier le contenu de `wokwi/sketch.ino` dans `sketch.ino`, puis celui de
    `wokwi/diagram.json` dans `diagram.json`.
 3. Ajouter un fichier `libraries.txt` et y copier le contenu de `wokwi/libraries.txt`
-   si l'éditeur n'en présente pas encore. Il installe PubSubClient, OneWire et DallasTemperature.
+   si l'éditeur n'en présente pas encore. Il installe les bibliothèques listées pour MQTT,
+   DS18B20 et MPU6050.
 4. Dans `sketch.ino`, remplacer `REMPLACER-PAR-ID-UNIQUE` par une chaîne aléatoire
    propre à la démonstration (lettres/chiffres, pas un mot de passe). Noter le topic
    complet. Ce topic est public et ne protège pas les messages.
@@ -56,12 +58,24 @@ permet d'examiner l'impact d'un événement ; il n'est pas requis pour enregistr
    Vérifier les mesures et **Alertes et politique**. Examiner l'alerte avant toute
    confirmation d'événement. Arrêter le connecteur avec Ctrl+C à la fin.
 
+Le MPU6050 fournit X, Y et Z en m/s², y compris la gravité ; il ne mesure pas
+directement les mm/s. Le commutateur représente l'état machine : non relié à la
+masse = marche, relié à la masse = arrêt. Les lectures sont automatiques, mais
+les valeurs des composants restent réglées par l'utilisateur dans le navigateur.
+La détection d'arrêt exige une confirmation humaine via le mode REVIEW.
+
 Chaque publication acceptée avance d'une minute **simulée**, même si les envois
 sont espacés de 10 secondes réelles. Le connecteur reprend après la dernière
 observation IMPORTED de la machine, en tenant compte de l'horloge de l'usine.
 Il ne change pas directement l'horloge de production. Un horizon atteint bloque
 l'ingestion ; les messages trop rapprochés et les messages MQTT retenus sont ignorés.
 Les messages perdus pendant une déconnexion ne sont pas remis en file.
+
+Le connecteur accepte aussi `vibration_mm_s`, `current_a` et `running` si une
+source appropriée les fournit. Ne pas confondre accélération et vitesse vibratoire.
+L'application stocke et affiche vibration et courant ; elle ne dispose pas encore
+de détecteur vibratoire ou électrique. Les indicateurs de planning, comme le retard
+et l'utilisation des machines, sont calculés à partir du planning, pas des capteurs.
 
 ## Limites et sécurité
 
