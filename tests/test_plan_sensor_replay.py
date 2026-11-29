@@ -9,7 +9,20 @@ from app.schemas.domain import Block, Plan, Task, Window
 from app.schemas.telemetry import MonitorConfig
 from app.services.data_service import synthetic_factory
 from app.simulation.plan_sensor_replay import MACHINES, activity_at, replay, replay_diagram, scenario_yaml
-from scripts.run_plan_driven_wokwi import capture
+from scripts.run_plan_driven_wokwi import capture, check_api_version
+
+
+def test_api_preflight_checks_schema_at_root_and_rejects_old_backend():
+    def api_with(fields):
+        def handler(request):
+            assert request.url.path == '/openapi.json'
+            return httpx.Response(200, json={'components': {'schemas': {'IngestRequest': {'properties': fields}}}})
+        return httpx.Client(base_url='http://local/api/', transport=httpx.MockTransport(handler))
+    with api_with({'expected_revision': {}, 'expected_plan_id': {}}) as api:
+        check_api_version(api)
+    with api_with({'readings': {}}) as api:
+        with pytest.raises(ValueError, match='API ancienne'):
+            check_api_version(api)
 
 
 @pytest.fixture

@@ -93,6 +93,7 @@ def main():
         return 1
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id='ipr-'+uuid4().hex)
     last_forward = 0.0
+    fatal_error = False
 
     def on_connect(client, userdata, flags, reason_code, properties):
         if reason_code.is_failure:
@@ -102,7 +103,7 @@ def main():
         print(f'Connecte. Topic : {args.topic} ; machine : {args.machine}.', flush=True)
 
     def on_message(client, userdata, msg):
-        nonlocal minute, last_forward
+        nonlocal minute, last_forward, fatal_error
         if msg.retain:
             print('Message retenu ignore.', flush=True)
             return
@@ -140,6 +141,21 @@ def main():
             print(f"{args.machine} - minute simulee {minute} : {payload['readings'][0]['temperature_c']} C ; alertes : {len(result.json()['alerts'])}", flush=True)
             minute += 1
             last_forward = now
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            detail = ''
+            if status == 422:
+                try:
+                    errors = exc.response.json().get('detail', [])
+                    if isinstance(errors, list):
+                        detail = '; '.join(f"{'.'.join(map(str, e.get('loc', [])))}: {e.get('msg', 'invalide')}" for e in errors if isinstance(e, dict))
+                except ValueError:
+                    pass
+            print(f'Mesure non enregistree : erreur API {status}' + (f' ({detail})' if detail else ''), file=sys.stderr, flush=True)
+            if args.expected_revision is not None and status in (409, 422):
+                print('Replay arrete : corriger le conflit ou les donnees avant de relancer.', file=sys.stderr, flush=True)
+                fatal_error = True
+                client.disconnect()
         except (ValueError, KeyError, json.JSONDecodeError, httpx.HTTPError) as exc:
             print(f'Mesure non enregistree : {exc}', file=sys.stderr, flush=True)
 
@@ -156,7 +172,7 @@ def main():
     finally:
         client.disconnect()
         api.close()
-    return 0
+    return 1 if fatal_error else 0
 
 
 if __name__ == '__main__':

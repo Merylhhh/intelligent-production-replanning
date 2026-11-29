@@ -15,7 +15,15 @@ Ce replay lit une copie du planning accepté et du jumeau local, prépare un sc�
 Depuis la racine du projet, dans un terminal séparé :
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/run_plan_driven_wokwi.py --minutes 8
+.\.venv\Scripts\python.exe scripts/start_wokwi.py
+```
+
+Cette commande démarre si nécessaire le conteneur PostgreSQL existant, une API compatible et le dashboard, puis lance quatre minutes simulées en sessions Wokwi de deux minutes. Elle ouvre le dashboard et affiche son adresse. Si l'API du port 8000 est ancienne, elle démarre une autre API locale sans arrêter l'ancienne. Pour une autre durée, ajouter par exemple `--minutes 8` (de 1 à 12). Les services démarrés restent disponibles après la simulation. Les sessions séparées réduisent le risque de dépasser la limite Wokwi, sans garantir la disponibilité du service ni supprimer ses quotas. Les données et le planning ne sont ni réinitialisés ni acceptés automatiquement.
+
+Pour lancer uniquement le replay lorsque l'API compatible et le dashboard sont déjà démarrés :
+
+```powershell
+.\.venv\Scripts\python.exe scripts/run_plan_driven_wokwi.py --minutes 2
 ```
 
 La commande prépare et compile un projet temporaire, démarre quatre connecteurs puis lance Wokwi CLI. Les fichiers générés, dont `replay-manifest.json` et `plan.scenario.yaml`, sont placés dans `outputs/wokwi-plan-driven/`. Le processus se termine automatiquement ; Ctrl+C l'interrompt. Les mesures apparaissent dans la partie télémétrie du dashboard, comme source **IMPORTED**.

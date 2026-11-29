@@ -57,6 +57,14 @@ def capture(api, count):
     return twin, current, start, points
 
 
+def check_api_version(api):
+    response = api.get(str(api.base_url.copy_with(path='/openapi.json')))
+    response.raise_for_status()
+    properties = response.json().get('components', {}).get('schemas', {}).get('IngestRequest', {}).get('properties', {})
+    if not {'expected_revision', 'expected_plan_id'} <= properties.keys():
+        raise ValueError('API ancienne : redemarrer le backend ou utiliser scripts/start_wokwi.py.')
+
+
 def prepare(twin, current, start, points, interval_ms):
     project = ROOT / 'outputs' / 'wokwi-plan-driven' / uuid4().hex
     project.mkdir(parents=True)
@@ -120,6 +128,8 @@ def main():
     bridges = simulation = None
     try:
         with httpx.Client(base_url=args.api.rstrip('/') + '/', timeout=10, trust_env=False) as api:
+            if not args.prepare_only:
+                check_api_version(api)
             twin, current, start, points = capture(api, args.minutes)
             project, prefix = prepare(twin, current, start, points, args.seconds_per_minute * 1000)
             print(f"Replay prepare : revision {twin['revision']}, planning {current['id']}, minutes {start}–{start + args.minutes - 1}.", flush=True)
