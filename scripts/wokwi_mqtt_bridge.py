@@ -1,0 +1,120 @@
+"""Receive synthetic Wokwi temperatures over MQTT and forward them to the local API."""
+import argparse
+from datetime import datetime, timedelta
+import json
+import math
+import sys
+import time
+from uuid import uuid4
+
+import httpx
+import paho.mqtt.client as mqtt
+
+
+def next_minute(twin, status, machine):
+    origin = datetime.fromisoformat(twin['origin'])
+    start = twin['now']
+    stream = next((s for s in status['streams'] if s['machine_id'] == machine
+                   and s['source'] == 'IMPORTED'), None)
+    if stream:
+        last = datetime.fromisoformat(stream['last_timestamp'])
+        start = max(start, int((last - origin).total_seconds() // 60) + 1)
+    return start
+
+
+def reading_payload(raw, machine, twin, minute, reading_id):
+    if len(raw) > 1024:
+        raise ValueError('Message trop volumineux')
+    data = json.loads(raw)
+    if not isinstance(data, dict) or set(data) != {'temperature_c'}:
+        raise ValueError('Message attendu : {"temperature_c": nombre}')
+    value = data['temperature_c']
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not -50 <= value <= 125:
+        raise ValueError('Temperature invalide pour le capteur simule')
+    if minute > twin['horizon']:
+        raise ValueError('Horizon de simulation atteint')
+    timestamp = datetime.fromisoformat(twin['origin']) + timedelta(minutes=minute)
+    return {'readings': [{'id': reading_id, 'machine_id': machine, 'source': 'IMPORTED',
+            'timestamp': timestamp.isoformat(), 'time': minute, 'temperature_c': value}],
+            'policy_mode': 'REVIEW'}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--topic', required=True, help='Topic exact, unique pour votre demonstration')
+    parser.add_argument('--machine', default='M2')
+    parser.add_argument('--broker', default='broker.hivemq.com')
+    parser.add_argument('--port', type=int, default=1883)
+    parser.add_argument('--api', default='http://127.0.0.1:8000/api')
+    parser.add_argument('--min-seconds', type=float, default=5)
+    args = parser.parse_args()
+    if not args.topic.strip() or '+' in args.topic or '#' in args.topic or args.min_seconds < 1:
+        parser.error('Utiliser un topic exact et un intervalle d au moins une seconde.')
+    api = httpx.Client(base_url=args.api.rstrip('/')+'/', timeout=10, trust_env=False)
+    try:
+        twin_response = api.get('twin'); twin_response.raise_for_status()
+        twin = twin_response.json()
+        if args.machine not in {m['id'] for m in twin['machines']}:
+            raise ValueError('Machine inconnue')
+        response = api.get('telemetry/status'); response.raise_for_status()
+        minute = next_minute(twin, response.json(), args.machine)
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        print(f'API indisponible ou mal configuree : {exc}', file=sys.stderr)
+        return 1
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id='ipr-'+uuid4().hex)
+    last_forward = 0.0
+
+    def on_connect(client, userdata, flags, reason_code, properties):
+        if reason_code.is_failure:
+            print(f'Connexion MQTT refusee : {reason_code}', flush=True)
+            return
+        client.subscribe(args.topic, qos=1)
+        print(f'Connecte. Topic : {args.topic} ; machine : {args.machine}.', flush=True)
+
+    def on_message(client, userdata, msg):
+        nonlocal minute, last_forward
+        if msg.retain:
+            print('Message retenu ignore.', flush=True)
+            return
+        now = time.monotonic()
+        if now - last_forward < args.min_seconds:
+            print('Mesure ignoree : intervalle minimal.', flush=True)
+            return
+        try:
+            # Refresh the twin to respect the applied event clock and current horizon.
+            response = api.get('twin'); response.raise_for_status()
+            current = response.json()
+            response = api.get('telemetry/status'); response.raise_for_status()
+            status = response.json()
+            minute = max(minute, next_minute(current, status, args.machine))
+            payload = reading_payload(msg.payload, args.machine, current, minute, 'wokwi-'+uuid4().hex)
+            stream = next((s for s in status['streams'] if s['machine_id'] == args.machine
+                           and s['source'] == 'IMPORTED'), None)
+            if stream:
+                payload['config'] = stream['config']
+            result = api.post('telemetry/ingest', json=payload)
+            result.raise_for_status()
+            print(f"Minute simulee {minute} : {payload['readings'][0]['temperature_c']} C ; alertes : {len(result.json()['alerts'])}", flush=True)
+            minute += 1
+            last_forward = now
+        except (ValueError, KeyError, json.JSONDecodeError, httpx.HTTPError) as exc:
+            print(f'Mesure non enregistree : {exc}', file=sys.stderr, flush=True)
+
+    client.on_connect = on_connect
+    client.on_message = on_message
+    try:
+        client.connect(args.broker, args.port, keepalive=60)
+        client.loop_forever(retry_first_connection=True)
+    except KeyboardInterrupt:
+        print('\nConnecteur arrete.')
+    except OSError as exc:
+        print(f'Connexion MQTT impossible : {exc}', file=sys.stderr)
+        return 1
+    finally:
+        client.disconnect()
+        api.close()
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

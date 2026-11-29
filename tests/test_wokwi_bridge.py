@@ -1,0 +1,45 @@
+from datetime import datetime
+import json
+import pytest
+
+from app.monitoring.ewma import evaluate
+from app.schemas.telemetry import MonitorConfig, Reading
+from scripts.wokwi_mqtt_bridge import next_minute, reading_payload
+
+
+TWIN = {'origin': '2026-01-05T08:00:00+01:00', 'now': 10, 'horizon': 2880}
+
+
+def test_temperature_only_is_ingested_without_fabricated_values():
+    payload = reading_payload(b'{"temperature_c":85}', 'M2', TWIN, 50, 'test-50')
+    reading = Reading.model_validate(payload['readings'][0])
+    assert reading.timestamp == datetime.fromisoformat('2026-01-05T08:50:00+01:00')
+    assert reading.current_a is None and reading.vibration_mm_s is None and reading.running is None
+    result = evaluate(reading, MonitorConfig())
+    assert [a['type'] for a in result.alerts] == ['SENSOR_TEMPERATURE']
+    assert payload['policy_mode'] == 'REVIEW'
+
+
+def test_unknown_running_does_not_rearm_stop_detection():
+    values = reading_payload(b'{"temperature_c":60}', 'M2', TWIN, 50, 'test-50')['readings'][0]
+    stopped = Reading.model_validate({**values, 'running': False})
+    state = evaluate(stopped, MonitorConfig()).state
+    state = evaluate(Reading.model_validate(values), MonitorConfig(), state).state
+    assert state['stopped'] is True
+    assert not any(a['type'] == 'SENSOR_STOP' for a in evaluate(stopped, MonitorConfig(), state).alerts)
+
+
+@pytest.mark.parametrize('raw', [b'{"temperature_c":true}', b'{"temperature_c":126}',
+                                   b'{"temperature_c":NaN}', b'{"temperature_c":60,"running":false}', b'{}'])
+def test_reject_invalid_or_unexpected_messages(raw):
+    with pytest.raises((ValueError, json.JSONDecodeError)):
+        reading_payload(raw, 'M2', TWIN, 50, 'test-50')
+
+
+def test_resume_uses_last_import_and_current_factory_clock():
+    status = {'streams': [{'machine_id': 'M2', 'source': 'IMPORTED',
+                           'last_timestamp': '2026-01-05T08:50:00+01:00'}]}
+    assert next_minute(TWIN, status, 'M2') == 51
+    assert next_minute({**TWIN, 'now': 60}, status, 'M2') == 60
+    with pytest.raises(ValueError):
+        reading_payload(b'{"temperature_c":60}', 'M2', TWIN, 2881, 'test')

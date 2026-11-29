@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "author": "Intelligent Production Replanning",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-ds18b20", "id": "temp", "top": -105, "left": 220, "attrs": { "temperature": "60" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": -58, "left": 174, "rotate": 90, "attrs": { "value": "4.7k" } }
+  ],
+  "connections": [
+    [ "temp:VCC", "esp:3V3", "red", [] ],
+    [ "temp:GND", "esp:GND.1", "black", [] ],
+    [ "temp:DQ", "esp:15", "green", [] ],
+    [ "r1:1", "temp:VCC", "red", [] ],
+    [ "r1:2", "temp:DQ", "green", [] ],
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ]
+  ],
+  "dependencies": {}
+}

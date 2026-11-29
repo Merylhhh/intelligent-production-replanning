@@ -28,6 +28,7 @@ numpy==2.5.4
 opentelemetry-api==1.45.2
 ortools==9.10.4067
 packaging==26.3
+paho-mqtt==2.2.0
 pandas==2.3.3
 pillow==13.0.0
 plotly==6.9.0
