@@ -30,7 +30,8 @@ def test_unknown_running_does_not_rearm_stop_detection():
 
 
 @pytest.mark.parametrize('raw', [b'{"temperature_c":true}', b'{"temperature_c":126}',
-                                   b'{"temperature_c":NaN}', b'{"temperature_c":60,"running":false}', b'{}'])
+                                   b'{"temperature_c":NaN}', b'{"temperature_c":60,"running":1}',
+                                   b'{"temperature_c":60,"current_a":-1}', b'{"temperature_c":60,"other":1}', b'{}'])
 def test_reject_invalid_or_unexpected_messages(raw):
     with pytest.raises((ValueError, json.JSONDecodeError)):
         reading_payload(raw, 'M2', TWIN, 50, 'test-50')
@@ -43,3 +44,22 @@ def test_resume_uses_last_import_and_current_factory_clock():
     assert next_minute({**TWIN, 'now': 60}, status, 'M2') == 60
     with pytest.raises(ValueError):
         reading_payload(b'{"temperature_c":60}', 'M2', TWIN, 2881, 'test')
+
+
+def test_optional_simulated_metrics_reach_sensor_contract():
+    payload = reading_payload(b'{"temperature_c":61,"vibration_mm_s":2.5,"current_a":8,"running":true}',
+                              'M2', TWIN, 50, 'test-50')
+    reading = Reading.model_validate(payload['readings'][0])
+    assert reading.vibration_mm_s == 2.5 and reading.current_a == 8 and reading.running is True
+    assert payload['policy_mode'] == 'REVIEW'
+
+
+def test_sensor_acceleration_and_state_are_preserved():
+    payload = reading_payload(b'{"temperature_c":60,"acceleration_x_m_s2":1.2,"acceleration_y_m_s2":0,"acceleration_z_m_s2":9.81,"running":false}',
+                              'M2', TWIN, 12, 'test-12')
+    reading = Reading.model_validate(payload['readings'][0])
+    assert reading.acceleration_x_m_s2 == 1.2 and reading.acceleration_z_m_s2 == 9.81
+    assert reading.vibration_mm_s is None and reading.current_a is None
+    assert any(a['type'] == 'SENSOR_STOP' for a in evaluate(reading, MonitorConfig()).alerts)
+    with pytest.raises(ValueError):
+        reading_payload(b'{"temperature_c":60,"acceleration_x_m_s2":201}', 'M2', TWIN, 13, 'test-13')
