@@ -12,6 +12,9 @@ class Reading(Contract):
     timestamp: AwareDatetime
     time: int = Field(ge=0,le=1000000)
     temperature_c: float = Field(ge=-50,le=500,allow_inf_nan=False)
+    acceleration_x_m_s2: float | None = Field(default=None,ge=-200,le=200,allow_inf_nan=False)
+    acceleration_y_m_s2: float | None = Field(default=None,ge=-200,le=200,allow_inf_nan=False)
+    acceleration_z_m_s2: float | None = Field(default=None,ge=-200,le=200,allow_inf_nan=False)
     vibration_mm_s: float | None = Field(default=None,ge=0,le=100,allow_inf_nan=False)
     current_a: float | None = Field(default=None,ge=0,le=1000,allow_inf_nan=False)
     running: bool | None = None
