@@ -1,5 +1,8 @@
 # Livraison du MVP
 
+> Inventaire de la livraison initiale conservé pour l’historique. Les ajouts de
+> fiabilité, capteurs simulés, EWMA et politique sont dans [SENSOR-PIPELINE.md](SENSOR-PIPELINE.md).
+
 ## Etat
 
 Code des sept phases fourni ; noyau metier execute. Integration CP-SAT/API/PostgreSQL/Streamlit non validee faute de dependances et de serveur. Voir VALIDATION.md et validation-results.txt.

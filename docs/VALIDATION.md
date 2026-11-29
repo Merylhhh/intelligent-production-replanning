@@ -1,5 +1,9 @@
 # Validation reelle — 11 novembre 2026
 
+> Rapport historique. Les dépendances, PostgreSQL, CP-SAT et le pipeline de mesures
+> sont maintenant vérifiés : voir [SENSOR-PIPELINE.md](SENSOR-PIPELINE.md) et le rapport
+> final [validation-2026-11-19.txt](validation-2026-11-19.txt).
+
 ## Conditions du poste
 
 Windows, Python 3.12.1. Le venv existant a ete conserve. La tentative d'installation

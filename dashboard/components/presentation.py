@@ -18,7 +18,9 @@ def machine_state(machine: dict, tasks: list[dict], now: int) -> tuple[str, str]
 def event_rows(events: list[dict]) -> list[dict]:
     return [dict(Événement=label(e['payload']['type']),Ressource=e['payload'].get('resource_id') or 'Ordre client',
                  Instant=e['payload']['time'],Durée=e['payload'].get('duration',0),
-                 Statut=label(e['status']),Identifiant=e['id']) for e in reversed(events)]
+                 Statut=label(e['status']),Identifiant=e['id'],
+                 Origine='Détection de mesures' if e.get('analysis',{}).get('origin')=='SENSOR_POLICY' else 'Déclaration manuelle',
+                 Source=e.get('analysis',{}).get('source','Saisie utilisateur')) for e in reversed(events)]
 
 
 def change_rows(changes: list[dict]) -> list[dict]:

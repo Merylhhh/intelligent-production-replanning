@@ -16,6 +16,7 @@ from app.services.scheduling_service import generate
 from app.schemas.domain import SolveRequest,EventInput
 from app.kpis.metrics import calculate,compare_tasks
 from app.monitoring.rules import detect
+from app.services.capabilities import capabilities
 
 
 class UIBackend:
@@ -47,7 +48,10 @@ class UIBackend:
             responses = {'/twin':twin,'/schedules/current':self.current,'/orders':twin['orders'],
                 '/machines':twin['machines'],'/molds':twin['molds'],'/products':twin['products'],
                 '/events':self.events,'/schedules/history':self.history,'/alerts':self.alerts,
-                '/validations':[],'/machine-history':[], '/health':{'status':'ok','database':'PostgreSQL'}}
+                '/validations':[],'/machine-history':[], '/health':{'status':'ok','database':'PostgreSQL'},
+                '/capabilities':capabilities(),
+                '/telemetry/status':{'source_counts':{},'streams':[],'hardware_connected':False},
+                '/telemetry/readings':[],'/telemetry/alerts':[]}
             if path=='/schedules/compare':
                 from app.schemas.domain import Plan
                 return {'changes':compare_tasks(Plan.model_validate(self.history[0]['plan']),Plan.model_validate(self.history[1]['plan']))}
@@ -56,6 +60,10 @@ class UIBackend:
             return {'orders':13,'revision':2}
         if path=='/monitoring/run':
             return deepcopy(self.alerts)
+        if path=='/telemetry/simulate':
+            return {'created':18,'duplicates':0,'alerts':[],'applied_plan_changed':False}
+        if path.startswith('/telemetry/alerts/') and path.endswith('/event'):
+            return {'event_id':'sensor-event','already_created':False}
         if path=='/events':
             return {'id':'event-new','affected_operations':['OP-C01']}
         if path.endswith('/accept') or path.endswith('/reject'):
@@ -73,9 +81,10 @@ class UIBackend:
 @pytest.fixture
 def ui_backend(monkeypatch):
     backend = UIBackend()
-    for name in ('overview','resources','monitoring','planning','history','settings'):
+    for name in ('overview','resources','monitoring','planning','history','settings','sensors'):
         module = importlib.import_module('dashboard.pages.'+name)
         monkeypatch.setattr(module,'api',backend.api)
+    monkeypatch.setattr('dashboard.components.telemetry.api',backend.api)
     monkeypatch.setattr('dashboard.pages.history.download',lambda path:b'id,value\n1,2\n')
     return backend
 
@@ -93,7 +102,7 @@ show_flash()
 @pytest.mark.parametrize('module,function',[
     ('overview','overview'),('resources','machines'),('resources','molds'),('resources','orders'),
     ('monitoring','monitoring'),('planning','initial_planning'),('planning','reoptimization'),
-    ('planning','validation'),('planning','algorithms'),('history','history_exports'),('settings','settings')])
+    ('planning','validation'),('planning','algorithms'),('history','history_exports'),('settings','settings'),('sensors','sensors')])
 def test_all_pages_render(ui_backend,module,function):
     page = page_test(module,function)
     assert not page.exception,[e.message for e in page.exception]
@@ -232,3 +241,49 @@ def test_order_edit_is_explicitly_unavailable(ui_backend):
     page = page_test('resources','orders')
     assert next(x for x in page.button if x.label=='Enregistrer une modification').disabled
     assert all(method=='GET' for method,_,_ in ui_backend.calls)
+
+
+def test_sensor_simulation_uses_ingestion_route_and_review_default(ui_backend):
+    page = page_test('sensors','sensors')
+    next(x for x in page.button if x.label=='Simuler et ingérer les mesures').click().run()
+    assert not page.exception,[e.message for e in page.exception]
+    payload = next(c for c in ui_backend.calls if c[:2]==('POST','/telemetry/simulate'))[2]['json']
+    assert payload['policy_mode']=='REVIEW'
+    assert payload['scenario']=='TEMPERATURE_DRIFT'
+    assert payload['config']['alpha']==.3
+
+
+def test_sensor_alert_requires_confirmation_before_event(ui_backend):
+    from dashboard.components.telemetry import alert_policy
+    import dashboard.pages.sensors as module
+    alert = dict(id='sensor-alert',resource_id='M2',reading_id='reading-1',source='SIMULATED',detector='EWMA',
+        description='Derive',event_id=None,evidence={'ewma':63.},
+        policy={'status':'REVIEW_REQUIRED','reason':'Derive, pas panne certaine','affected_operations':['OP-C01']})
+    original=module.api
+    module.api=lambda method,path,**kwargs:[alert] if path=='/telemetry/alerts' else original(method,path,**kwargs)
+    page=page_test('sensors','sensors')
+    next(x for x in page.selectbox if x.label=='Machine observée').set_value('M2').run()
+    button=next(x for x in page.button if x.label=='Créer l’événement depuis cette alerte')
+    assert button.disabled
+    next(x for x in page.checkbox if x.label=='Je confirme cette indisponibilité estimée').check().run()
+    next(x for x in page.button if x.label=='Créer l’événement depuis cette alerte').click().run()
+    assert not page.exception
+    assert any(c[:2]==('POST','/telemetry/alerts/sensor-alert/event') for c in ui_backend.calls)
+
+
+def test_sensor_series_and_control_limits_render(ui_backend):
+    from app.schemas.telemetry import SensorSimulation
+    from app.services.sensor_simulation import generate_readings
+    from app.monitoring.ewma import evaluate
+    import dashboard.pages.sensors as module
+    request=SensorSimulation(machine_id='M2')
+    rows,state=[],None
+    for reading in generate_readings(ui_backend.factory,request,50):
+        result=evaluate(reading,request.config,state)
+        state=result.state
+        rows.append({**reading.model_dump(mode='json'),'analysis':result.analysis})
+    original=module.api
+    module.api=lambda method,path,**kwargs:rows if path=='/telemetry/readings' else original(method,path,**kwargs)
+    page=page_test('sensors','sensors')
+    assert not page.exception,[e.message for e in page.exception]
+    assert len(page.dataframe[0].value)==18

@@ -1,5 +1,8 @@
 # Refonte UI/UX — 12 novembre 2026
 
+> État de la refonte initiale. La douzième page Sources et capteurs simulés et les
+> vérifications complètes plus récentes sont décrites dans [SENSOR-PIPELINE.md](SENSOR-PIPELINE.md).
+
 ## Périmètre
 
 Refonte du frontend Streamlit/Plotly, sans migration, modification des modèles,

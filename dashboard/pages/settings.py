@@ -36,4 +36,14 @@ def settings() -> None:
     with st.expander('Périmètre des fonctionnalités'):
         st.write('Thème clair, navigation, préférences de session, filtres et visualisations sont disponibles dans cette version.')
         st.write('L’édition des ordres existants et la gestion de maintenance attendent des endpoints dédiés. Aucun état de maintenance n’est simulé dans l’interface.')
-        st.caption('CP-SAT a provoqué un plantage natif lors des derniers essais de ce poste ; EDD et ATC restent les méthodes vérifiées.')
+        capabilities = api('GET','/capabilities')
+        st.write('Implémenté : '+', '.join(capabilities['implemented']))
+        st.write('Futur : '+', '.join(capabilities['future']))
+        solver = capabilities['cp_sat']
+        st.caption(f"CP-SAT {solver.get('version') or 'non installé'} · état : {solver['state']} · {solver.get('reason','')}")
+        if st.button('Vérifier CP-SAT sans modifier les plannings'):
+            result = api('POST','/diagnostics/cp-sat')
+            if result['state']=='VERIFIED':
+                st.success('CP-SAT exécuté et solution contrôlée : '+result['last_status'])
+            else:
+                st.error(result.get('reason','Aucune solution exploitable au test.'))

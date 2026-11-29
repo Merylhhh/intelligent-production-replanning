@@ -36,7 +36,13 @@ def health():
     try:
         with session_factory()() as session:
             session.execute(text("SELECT 1"))
-        return {"status":"ok","database":"PostgreSQL","mode":"synthetic"}
+            revision = session.execute(text('SELECT version_num FROM alembic_version')).scalar()
+            from app.services.capabilities import SCHEMA_REVISION
+            if revision!=SCHEMA_REVISION:
+                return JSONResponse(status_code=503,content={'status':'migration_required','database':'PostgreSQL',
+                    'schema_revision':revision,'expected_revision':SCHEMA_REVISION,
+                    'detail':'Executer python -m alembic upgrade head avant de lancer les fonctions metier.'})
+        return {"status":"ok","database":"PostgreSQL","schema_revision":revision,"hardware_connected":False}
     except Exception:
         return JSONResponse(status_code=503,content={"status":"degraded","database":"unavailable",
                             "detail":"Configurer PostgreSQL puis executer Alembic et le seed."})
@@ -149,7 +155,8 @@ def monitor(request: MonitoringRequest,db: DB):
 
 @router.get("/alerts")
 def alerts(db: DB):
-    return [dict(id=r.id,event_id=r.event_id,**r.payload) for r in db.scalars(select(AlertRow))]
+    return [{**r.payload,'id':r.id,'event_id':r.event_id,'reading_id':r.reading_id,'policy':r.policy or {}}
+            for r in db.scalars(select(AlertRow))]
 
 
 @router.get("/validations")

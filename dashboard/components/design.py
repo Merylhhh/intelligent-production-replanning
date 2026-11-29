@@ -17,7 +17,9 @@ LABELS = {"AVAILABLE":"Disponible", "DOWN":"En panne", "BUSY":"Occupée",
           "LOW":"Information", "MACHINE_DOWN":"Panne machine", "MACHINE_DELAY":"Retard machine",
           "URGENT_ORDER":"Ordre urgent", "MOLD_UNAVAILABLE":"Moule indisponible",
           "LONG_STOP":"Arrêt prolongé", "DELAY":"Retard prévisionnel",
-          "DEADLINE_RISK":"Risque de retard", "DATA_ANOMALY":"Anomalie de données"}
+          "DEADLINE_RISK":"Risque de retard", "DATA_ANOMALY":"Anomalie de données",
+          'EWMA_TEMPERATURE':'Dérive thermique EWMA','SENSOR_STOP':'Arrêt signalé par une mesure',
+          'SENSOR_TEMPERATURE':'Seuil thermique dépassé'}
 
 
 def label(value: str) -> str:

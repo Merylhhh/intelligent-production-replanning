@@ -1,0 +1,51 @@
+"""API de collecte simulee et importee ; aucun endpoint ne pretend connecter du materiel."""
+from typing import Annotated
+from fastapi import APIRouter,Depends,Query
+from sqlalchemy.orm import Session
+from app.database.database import get_session
+from app.schemas.telemetry import IngestRequest,SensorSimulation
+from app.services.telemetry_service import TelemetryService
+from app.services.capabilities import capabilities,verify_solver
+
+router = APIRouter()
+DB = Annotated[Session,Depends(get_session)]
+
+
+@router.get('/capabilities')
+def get_capabilities():
+    return capabilities()
+
+
+@router.post('/diagnostics/cp-sat')
+def verify_cp_sat():
+    return verify_solver()
+
+
+@router.get('/telemetry/status')
+def status(db: DB):
+    return TelemetryService(db).status()
+
+
+@router.get('/telemetry/readings')
+def readings(db: DB,machine_id: str | None=None,limit: int=Query(default=200,ge=1,le=1000)):
+    return TelemetryService(db).readings(machine_id,limit)
+
+
+@router.get('/telemetry/alerts')
+def alerts(db: DB):
+    return TelemetryService(db).alerts()
+
+
+@router.post('/telemetry/ingest',status_code=201)
+def ingest(request: IngestRequest,db: DB):
+    return TelemetryService(db).ingest(request)
+
+
+@router.post('/telemetry/simulate',status_code=201)
+def simulate(request: SensorSimulation,db: DB):
+    return TelemetryService(db).simulate(request)
+
+
+@router.post('/telemetry/alerts/{alert_id}/event',status_code=201)
+def confirm_event(alert_id: str,db: DB):
+    return TelemetryService(db).confirm_event(alert_id)
