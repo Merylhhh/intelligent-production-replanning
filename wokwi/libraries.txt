@@ -1,3 +1,6 @@
 PubSubClient
 OneWire
 DallasTemperature
+Adafruit MPU6050
+Adafruit Unified Sensor
+Adafruit BusIO
