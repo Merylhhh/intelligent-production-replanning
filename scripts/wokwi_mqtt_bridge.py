@@ -22,20 +22,46 @@ def next_minute(twin, status, machine):
     return start
 
 
+def indexed_sample(raw, start_minute):
+    if len(raw) > 1024:
+        raise ValueError('Message trop volumineux')
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError('Objet JSON attendu')
+    index = data.pop('sample_index', None)
+    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index <= 1000000:
+        raise ValueError('sample_index invalide')
+    return start_minute + index, json.dumps(data).encode('utf-8')
+
+
 def reading_payload(raw, machine, twin, minute, reading_id):
     if len(raw) > 1024:
         raise ValueError('Message trop volumineux')
     data = json.loads(raw)
-    if not isinstance(data, dict) or set(data) != {'temperature_c'}:
-        raise ValueError('Message attendu : {"temperature_c": nombre}')
+    permitted = {'temperature_c', 'vibration_mm_s', 'current_a', 'running',
+                 'acceleration_x_m_s2', 'acceleration_y_m_s2', 'acceleration_z_m_s2'}
+    if not isinstance(data, dict) or 'temperature_c' not in data or set(data) - permitted:
+        raise ValueError('Temperature obligatoire ; champs supplementaires : acceleration, vibration, courant, etat')
     value = data['temperature_c']
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not -50 <= value <= 125:
         raise ValueError('Temperature invalide pour le capteur simule')
+    for name, maximum in [('vibration_mm_s', 100), ('current_a', 1000)]:
+        measurement = data.get(name)
+        if measurement is not None and (isinstance(measurement, bool) or not isinstance(measurement, (int, float))
+                or not math.isfinite(measurement) or not 0 <= measurement <= maximum):
+            raise ValueError(f'Mesure invalide : {name}')
+    for name in ('acceleration_x_m_s2', 'acceleration_y_m_s2', 'acceleration_z_m_s2'):
+        measurement = data.get(name)
+        if measurement is not None and (isinstance(measurement, bool) or not isinstance(measurement, (int, float))
+                or not math.isfinite(measurement) or not -200 <= measurement <= 200):
+            raise ValueError(f'Mesure invalide : {name}')
+    if data.get('running') is not None and not isinstance(data['running'], bool):
+        raise ValueError('Etat running : true, false ou null attendu')
     if minute > twin['horizon']:
         raise ValueError('Horizon de simulation atteint')
     timestamp = datetime.fromisoformat(twin['origin']) + timedelta(minutes=minute)
     return {'readings': [{'id': reading_id, 'machine_id': machine, 'source': 'IMPORTED',
-            'timestamp': timestamp.isoformat(), 'time': minute, 'temperature_c': value}],
+            'timestamp': timestamp.isoformat(), 'time': minute, **data}],
             'policy_mode': 'REVIEW'}
 
 
@@ -47,8 +73,10 @@ def main():
     parser.add_argument('--port', type=int, default=1883)
     parser.add_argument('--api', default='http://127.0.0.1:8000/api')
     parser.add_argument('--min-seconds', type=float, default=5)
+    parser.add_argument('--indexed-start-minute', type=int, default=None,
+                        help='Synchroniser les machines avec sample_index et cette minute de depart')
     args = parser.parse_args()
-    if not args.topic.strip() or '+' in args.topic or '#' in args.topic or args.min_seconds < 1:
+    if not args.topic.strip() or '+' in args.topic or '#' in args.topic or args.min_seconds < 1 or (args.indexed_start_minute is not None and args.indexed_start_minute < 0):
         parser.error('Utiliser un topic exact et un intervalle d au moins une seconde.')
     api = httpx.Client(base_url=args.api.rstrip('/')+'/', timeout=10, trust_env=False)
     try:
@@ -86,15 +114,22 @@ def main():
             current = response.json()
             response = api.get('telemetry/status'); response.raise_for_status()
             status = response.json()
-            minute = max(minute, next_minute(current, status, args.machine))
-            payload = reading_payload(msg.payload, args.machine, current, minute, 'wokwi-'+uuid4().hex)
+            next_available = next_minute(current, status, args.machine)
+            raw = msg.payload
+            if args.indexed_start_minute is not None:
+                minute, raw = indexed_sample(raw, args.indexed_start_minute)
+                if minute < next_available:
+                    raise ValueError('Mesure ancienne, deja recue ou anterieure a l horloge de production')
+            else:
+                minute = max(minute, next_available)
+            payload = reading_payload(raw, args.machine, current, minute, 'wokwi-'+uuid4().hex)
             stream = next((s for s in status['streams'] if s['machine_id'] == args.machine
                            and s['source'] == 'IMPORTED'), None)
             if stream:
                 payload['config'] = stream['config']
             result = api.post('telemetry/ingest', json=payload)
             result.raise_for_status()
-            print(f"Minute simulee {minute} : {payload['readings'][0]['temperature_c']} C ; alertes : {len(result.json()['alerts'])}", flush=True)
+            print(f"{args.machine} - minute simulee {minute} : {payload['readings'][0]['temperature_c']} C ; alertes : {len(result.json()['alerts'])}", flush=True)
             minute += 1
             last_forward = now
         except (ValueError, KeyError, json.JSONDecodeError, httpx.HTTPError) as exc:
