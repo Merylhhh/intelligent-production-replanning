@@ -25,6 +25,9 @@ def main():
     parser.add_argument('--api', default='http://127.0.0.1:8000/api')
     parser.add_argument('--broker', default='broker.hivemq.com')
     parser.add_argument('--port', type=int, default=1883)
+    parser.add_argument('--start-minute', type=int)
+    parser.add_argument('--expected-revision', type=int)
+    parser.add_argument('--expected-plan-id')
     args = parser.parse_args()
     try:
         mapping = topics(args.topic_prefix)
@@ -36,12 +39,22 @@ def main():
             twin_response = api.get('twin'); twin_response.raise_for_status()
             status_response = api.get('telemetry/status'); status_response.raise_for_status()
             twin, status = twin_response.json(), status_response.json()
-        start = max(next_minute(twin, status, machine) for machine in MACHINES)
+        minimum = max(next_minute(twin, status, machine) for machine in MACHINES)
+        start = minimum if args.start_minute is None else args.start_minute
+        if start < minimum:
+            raise ValueError('Replay start is older than the current factory or imported sensor streams.')
+        if (args.expected_revision is not None and twin['revision'] != args.expected_revision) or (args.expected_plan_id is not None and twin.get('applied_version_id') != args.expected_plan_id):
+            raise ValueError('The factory or applied plan changed before the replay started.')
         print(f'Synchronized starting minute: {start}', flush=True)
         for machine, topic in mapping.items():
-            processes.append(subprocess.Popen([sys.executable, str(BRIDGE), '--topic', topic,
+            command = [sys.executable, str(BRIDGE), '--topic', topic,
                 '--machine', machine, '--api', args.api, '--broker', args.broker, '--port', str(args.port),
-                '--indexed-start-minute', str(start)]))
+                '--indexed-start-minute', str(start)]
+            if args.expected_revision is not None:
+                command += ['--expected-revision', str(args.expected_revision)]
+            if args.expected_plan_id is not None:
+                command += ['--expected-plan-id', args.expected_plan_id]
+            processes.append(subprocess.Popen(command))
         print('Four connectors started. Press Ctrl+C to stop.', flush=True)
         while all(p.poll() is None for p in processes):
             try:

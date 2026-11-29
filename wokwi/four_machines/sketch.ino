@@ -11,7 +11,14 @@
 const char* TOPIC_PREFIX = "ipr-demo/REMPLACER-PAR-ID-UNIQUE";
 const char* MACHINE_IDS[] = {"M1", "M2", "M3", "M4"};
 const int SWITCH_PINS[] = {13, 14, 25, 27};
-const unsigned long INTERVAL_MS = 60000; // one simulated minute per sample
+#ifndef SAMPLE_INTERVAL_MS
+#define SAMPLE_INTERVAL_MS 60000
+#endif
+const unsigned long INTERVAL_MS = SAMPLE_INTERVAL_MS;
+#ifdef PLAN_DRIVEN
+const int KNOWN_PINS[] = {32, 33, 26, 4};
+bool planReplayStarted = false;
+#endif
 
 WiFiClient wifi;
 PubSubClient mqtt(wifi);
@@ -31,6 +38,9 @@ void setup() {
   secondBus.begin(16, 17);
   for (int i = 0; i < 4; i++) {
     pinMode(SWITCH_PINS[i], INPUT_PULLUP);
+#ifdef PLAN_DRIVEN
+    pinMode(KNOWN_PINS[i], INPUT_PULLUP);
+#endif
     temperatures[i]->begin();
     TwoWire* bus = i < 2 ? &Wire : &secondBus;
     uint8_t address = i % 2 == 0 ? 0x68 : 0x69;
@@ -51,6 +61,10 @@ void loop() {
     Serial.println("MQTT connected");
   }
   mqtt.loop();
+#ifdef PLAN_DRIVEN
+  while (Serial.available()) if (Serial.read() == 'S') planReplayStarted = true;
+  if (!planReplayStarted) { delay(10); return; }
+#endif
   if (!firstSample && millis() - previous < INTERVAL_MS) { delay(10); return; }
   firstSample = false;
   previous = millis();
@@ -62,15 +76,20 @@ void loop() {
       continue;
     }
     const bool running = digitalRead(SWITCH_PINS[i]) == HIGH;
+#ifdef PLAN_DRIVEN
+    const char* runningValue = digitalRead(KNOWN_PINS[i]) == LOW ? (running ? "true" : "false") : "null";
+#else
+    const char* runningValue = running ? "true" : "false";
+#endif
     char payload[240];
     if (imuReady[i]) {
       sensors_event_t acceleration, rotation, sensorTemp;
       imus[i].getEvent(&acceleration, &rotation, &sensorTemp);
       snprintf(payload, sizeof(payload), "{\"sample_index\":%lu,\"temperature_c\":%.2f,\"acceleration_x_m_s2\":%.3f,\"acceleration_y_m_s2\":%.3f,\"acceleration_z_m_s2\":%.3f,\"running\":%s}",
                sampleIndex, temp, acceleration.acceleration.x, acceleration.acceleration.y,
-               acceleration.acceleration.z, running ? "true" : "false");
+               acceleration.acceleration.z, runningValue);
     } else {
-      snprintf(payload, sizeof(payload), "{\"sample_index\":%lu,\"temperature_c\":%.2f,\"running\":%s}", sampleIndex, temp, running ? "true" : "false");
+      snprintf(payload, sizeof(payload), "{\"sample_index\":%lu,\"temperature_c\":%.2f,\"running\":%s}", sampleIndex, temp, runningValue);
     }
     String topic = String(TOPIC_PREFIX) + "/" + MACHINE_IDS[i];
     if (mqtt.publish(topic.c_str(), payload, false)) {
@@ -78,5 +97,6 @@ void loop() {
     } else { Serial.print(MACHINE_IDS[i]); Serial.println(": publish failed"); }
     mqtt.loop();
   }
+  Serial.print("SAMPLE_END:"); Serial.println(sampleIndex);
   sampleIndex++;
 }

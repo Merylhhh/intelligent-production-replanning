@@ -75,6 +75,8 @@ def main():
     parser.add_argument('--min-seconds', type=float, default=5)
     parser.add_argument('--indexed-start-minute', type=int, default=None,
                         help='Synchroniser les machines avec sample_index et cette minute de depart')
+    parser.add_argument('--expected-revision', type=int, default=None)
+    parser.add_argument('--expected-plan-id', default=None)
     args = parser.parse_args()
     if not args.topic.strip() or '+' in args.topic or '#' in args.topic or args.min_seconds < 1 or (args.indexed_start_minute is not None and args.indexed_start_minute < 0):
         parser.error('Utiliser un topic exact et un intervalle d au moins une seconde.')
@@ -112,6 +114,8 @@ def main():
             # Refresh the twin to respect the applied event clock and current horizon.
             response = api.get('twin'); response.raise_for_status()
             current = response.json()
+            if (args.expected_revision is not None and current['revision'] != args.expected_revision) or (args.expected_plan_id is not None and current.get('applied_version_id') != args.expected_plan_id):
+                raise ValueError('Etat ou planning modifie : replay obsolete, mesure refusee')
             response = api.get('telemetry/status'); response.raise_for_status()
             status = response.json()
             next_available = next_minute(current, status, args.machine)
@@ -123,6 +127,10 @@ def main():
             else:
                 minute = max(minute, next_available)
             payload = reading_payload(raw, args.machine, current, minute, 'wokwi-'+uuid4().hex)
+            if args.expected_revision is not None:
+                payload['expected_revision'] = args.expected_revision
+            if args.expected_plan_id is not None:
+                payload['expected_plan_id'] = args.expected_plan_id
             stream = next((s for s in status['streams'] if s['machine_id'] == args.machine
                            and s['source'] == 'IMPORTED'), None)
             if stream:
