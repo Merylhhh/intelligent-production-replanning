@@ -1,5 +1,8 @@
 # Intelligent Production Replanning
 
+Pour rejouer les capteurs Wokwi des quatre machines selon le planning accepté,
+voir [le guide de simulation pilotée par le planning](docs/PLAN-DRIVEN-WOKWI.md).
+
 Pour connecter un capteur de température simulé en ligne, consulter
 [Wokwi et le connecteur MQTT](docs/WOKWI-MQTT.md).
 
