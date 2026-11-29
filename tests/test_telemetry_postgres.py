@@ -82,6 +82,18 @@ def test_idempotence_and_chronology(db):
     assert db.scalar(select(func.count()).select_from(SensorReadingRow))==18
 
 
+def test_guarded_ingestion_rejects_changed_factory_or_plan(db):
+    flow,factory,initial=initialize(db)
+    service=TelemetryService(db)
+    row=generate_readings(factory,SensorSimulation(machine_id='M2',scenario='NORMAL'),0)[0]
+    for revision,plan_id in [(factory.revision+1,initial['id']),(factory.revision,'another-plan')]:
+        with pytest.raises(ConflictError):
+            service.ingest(IngestRequest(readings=[row],expected_revision=revision,expected_plan_id=plan_id))
+    assert db.scalar(select(func.count()).select_from(SensorReadingRow))==0
+    assert service.ingest(IngestRequest(readings=[row],expected_revision=factory.revision,
+                                        expected_plan_id=initial['id']))['created']==1
+
+
 def test_bad_timestamps_and_unknown_machines_are_rejected(db):
     flow,factory,_=initialize(db)
     service=TelemetryService(db)

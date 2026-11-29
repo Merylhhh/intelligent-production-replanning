@@ -29,6 +29,12 @@ class TelemetryService:
     def ingest(self, request: IngestRequest) -> dict:
         self.flow.repo.lock()
         factory = self.flow.repo.load()
+        if request.expected_revision is not None and factory.revision != request.expected_revision:
+            raise ConflictError('Etat de production modifie : mesure du replay refusee')
+        if request.expected_plan_id is not None:
+            current = self.flow.repo.current()
+            if not current or current.id != request.expected_plan_id or current.basis_revision != factory.revision:
+                raise ConflictError('Planning applique modifie ou obsolete : mesure du replay refusee')
         origin = datetime.fromisoformat(factory.origin)
         ids = set()
         for reading in request.readings:

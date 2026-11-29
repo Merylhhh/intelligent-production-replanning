@@ -42,6 +42,8 @@ class IngestRequest(Contract):
     readings: list[Reading] = Field(min_length=1,max_length=500)
     config: MonitorConfig = Field(default_factory=MonitorConfig)
     policy_mode: Literal['REVIEW','AUTO_STOP'] = 'REVIEW'
+    expected_revision: int | None = Field(default=None,ge=0)
+    expected_plan_id: str | None = None
 
 
 class SensorSimulation(Contract):
