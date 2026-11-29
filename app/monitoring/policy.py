@@ -16,6 +16,10 @@ def assess(alert: dict, factory: Factory, plan: Plan | None, config: MonitorConf
                 affected_operations=impacted,requires_replanning=bool(impacted),
                 requires_confirmation=not stopped,automatic_allowed=False,
                 assumption='Duree estimee par une politique synthetique, non mesuree par un capteur.')
+    if stopped and any(b.resource_type == 'machine' and b.resource_id == alert['resource_id']
+                       and b.start <= start < b.end for b in factory.blocks):
+        return dict(base,status='ALREADY_COVERED',requires_confirmation=False,
+                    reason='Cet arret est deja couvert par une indisponibilite machine enregistree.')
     if start<factory.now:
         return dict(base,status='HISTORICAL',reason='Mesure anterieure a l horloge appliquee : evenement antidate interdit.')
     if start+duration>factory.horizon:

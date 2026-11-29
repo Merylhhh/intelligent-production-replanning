@@ -4,6 +4,7 @@ from dashboard.components.client import api
 from dashboard.components.design import label,badge,flash
 
 POLICY_LABELS = {'READY':'Événement justifié','REVIEW_REQUIRED':'Examen humain requis',
+    'ALREADY_COVERED':'Arrêt déjà enregistré',
     'NO_IMPACT':'Aucun impact direct','DEFERRED':'Décision différée','HISTORICAL':'Mesure historique',
     'OUTSIDE_HORIZON':'Hors horizon','EVENT_CREATED':'Événement créé'}
 
