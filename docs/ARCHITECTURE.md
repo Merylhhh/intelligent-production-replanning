@@ -169,7 +169,8 @@ etre comptabilisee comme panne machine. Une nouvelle commande est un ajout, excl
 du denominateur de stabilite des operations communes. Comparer des snapshots avec
 des commandes differentes demande aussi d'examiner les differences par operation.
 
-`future_reward()` prepare un score issu des KPI ; aucun agent RL n'est entraine.
+`future_reward()` fournit le score final de [l'expérience RL hors ligne](RL.md).
+Le choix de la méthode dans l'application reste manuel.
 
 ## Simulation et extensions
 

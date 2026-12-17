@@ -3,6 +3,9 @@
 Pour rejouer les capteurs Wokwi des quatre machines selon le planning accepté,
 voir [le guide de simulation pilotée par le planning](docs/PLAN-DRIVEN-WOKWI.md).
 
+Pour tester hors ligne un agent qui choisit entre EDD, ATC et CP-SAT,
+consulter [l'expérience RL et le plan d'intégration](docs/RL.md).
+
 Pour connecter un capteur de température simulé en ligne, consulter
 [Wokwi et le connecteur MQTT](docs/WOKWI-MQTT.md).
 
@@ -223,4 +226,4 @@ automatiquement. Le guide détaille le mode optionnel **AUTO_STOP** et ses restr
 - EDD/ATC ne garantissent pas une amelioration ; un echec heuristique est UNKNOWN.
 - Seul CP-SAT OPTIMAL certifie l'optimalite du modele et de ses poids.
 - EWMA est implémenté avec une référence configurable non calibrée sur une usine réelle.
-- RL/Gymnasium, CUSUM, Isolation Forest, capteurs physiques, OPC UA et MES/ERP restent futurs.
+- L'intégration du RL dans l'application, Gymnasium, CUSUM, Isolation Forest, capteurs physiques, OPC UA et MES/ERP restent futurs.
