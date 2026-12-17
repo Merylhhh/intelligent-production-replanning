@@ -1,5 +1,14 @@
 # Four-machine Wokwi sensor automation
 
+For all nine metrics, run `scripts/start_wokwi.py` from the repository root.
+The [plan-driven replay](../../docs/PLAN-DRIVEN-WOKWI.md) generates the ADC inputs
+and cycle contacts and builds the ESP32 firmware with `PLAN_DRIVEN` enabled.
+The dashboard reports simulated current, estimated vibration velocity, completed
+parts per minute and mean active cycle time alongside temperature, acceleration
+and machine state.
+
+## Legacy fixed scenario
+
 This is a separate prototype; it does not modify the existing M2 browser project.
 One simulated ESP32 reads four independent DS18B20 sensors, four MPU6050 sensors
 and four switches, then publishes to `PREFIX/M1` through `PREFIX/M4`. Temperature

@@ -9,6 +9,48 @@ from dashboard.components.charts import style_figure
 from dashboard.components.telemetry import alert_policy,source_summary
 
 
+def is_wokwi(row: dict) -> bool:
+    return row['source'] == 'IMPORTED' and row['id'].startswith('wokwi-')
+
+
+def wokwi_overview(twin, status):
+    if not status.get('source_counts', {}).get('IMPORTED'):
+        return
+    # The API returns the most recent observations in chronological order.
+    recent = api('GET', '/telemetry/readings', params={'limit': 300})
+    latest = {r['machine_id']: r for r in recent if is_wokwi(r)}
+    if not latest:
+        return
+    limits = {s['machine_id']: s['config']['temperature_limit'] for s in status['streams']
+              if s['source'] == 'IMPORTED'}
+    rows = []
+    for machine in twin['machines']:
+        mid = machine['id']
+        row = latest.get(mid)
+        if row is None:
+            rows.append({'Presse': mid, 'État': 'Sans mesure récente'})
+            continue
+        limit = limits.get(mid)
+        rows.append({
+            'Presse': mid, 'Minute': row['time'],
+            'État': {True: 'En marche', False: 'Arrêt signalé', None: 'Indéterminé'}[row['running']],
+            'Température (°C)': row['temperature_c'],
+            'Seuil (°C)': limit,
+            'Seuil atteint': '—' if limit is None else 'Oui' if row['temperature_c'] >= limit else 'Non',
+            'Accélération X (m/s²)': row.get('acceleration_x_m_s2'),
+            'Vibration estimée (mm/s)': row.get('vibration_mm_s'),
+            'Courant (A)': row.get('current_a'),
+            'Cycle moyen (s)': row.get('cycle_time_s'),
+            'Pièces / minute': row.get('produced_quantity'),
+        })
+    with panel():
+        st.subheader('Dernières mesures Wokwi')
+        st.caption('Les 300 mesures les plus récentes sont examinées. Comparez les minutes pour repérer un flux en retard.')
+        st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
+        st.caption('Le courant provient d’une entrée analogique simulée. La vibration est une estimation à 12 Hz. '
+                   'Le compteur indique les pièces terminées pendant la minute. Le cycle moyen reste vide sans pièce terminée.')
+
+
 @st.fragment(run_every="60s")
 def sensors() -> None:
     page_header('Sources et capteurs simulés','Mesures simulées ou importées → PostgreSQL → règles et EWMA → validation humaine.')
@@ -16,6 +58,8 @@ def sensors() -> None:
     status = api('GET','/telemetry/status')
     st.info(source_summary(status),icon=':material/info:')
     st.caption('Cette page est actualisée automatiquement chaque minute pendant son affichage.')
+    st.button('Actualiser les mesures', key='sensor-refresh')
+    wokwi_overview(twin, status)
     machine = st.selectbox('Machine observée',[m['id'] for m in twin['machines']],key='sensor-machine')
     readings = api('GET','/telemetry/readings',params={'machine_id':machine,'limit':300})
     alerts = [a for a in api('GET','/telemetry/alerts') if a['resource_id']==machine]
@@ -64,6 +108,8 @@ def sensors() -> None:
             flash(f"{result['created']} mesures stockées, {len(result['alerts'])} alerte(s). Aucun planning appliqué automatiquement.")
             st.rerun()
     with tabs[1]:
+        if any(is_wokwi(r) for r in readings) and st.toggle('Afficher uniquement les mesures Wokwi', key='sensor-wokwi'):
+            readings = [r for r in readings if is_wokwi(r)]
         if not readings:
             empty_state('Aucune mesure pour cette machine.','Générez une séquence ou importez des observations horodatées.')
         else:
@@ -87,8 +133,9 @@ def sensors() -> None:
             st.dataframe(pd.DataFrame([{'Horodatage':r['timestamp'],'Source':r['source'],'Minute simulée':r['time'],
                 'Température (°C)':r['temperature_c'], 'Accélération X (m/s²)':r.get('acceleration_x_m_s2'),
                 'Accélération Y (m/s²)':r.get('acceleration_y_m_s2'), 'Accélération Z (m/s²)':r.get('acceleration_z_m_s2'),
-                'Vibration (mm/s)':r['vibration_mm_s'],'Courant (A)':r['current_a'],
-                'En marche':r['running'],'EWMA':r['analysis']['ewma'],'Phase de chauffe':r['analysis']['warmup']} for r in readings]),width='stretch',hide_index=True)
+                'Vibration (mm/s)':r.get('vibration_mm_s'),'Courant (A)':r.get('current_a'),
+                'Cycle moyen (s)':r.get('cycle_time_s'),'Pièces terminées':r.get('produced_quantity'),
+                'En marche':r['running'],'EWMA':r['analysis']['ewma'],'Phase de chauffe':r['analysis']['warmup']} for r in reversed(readings)]),width='stretch',hide_index=True)
     with tabs[2]:
         if not alerts:
             empty_state('Aucune alerte de mesure.','Une séquence normale ne doit pas produire artificiellement une anomalie.')

@@ -287,3 +287,44 @@ def test_sensor_series_and_control_limits_render(ui_backend):
     page=page_test('sensors','sensors')
     assert not page.exception,[e.message for e in page.exception]
     assert len(page.dataframe[0].value)==18
+
+
+def test_wokwi_overview_and_history_keep_sources_separate(ui_backend):
+    import dashboard.pages.sensors as module
+    original = module.api
+    def sample(mid, minute, temp, running, source='IMPORTED', prefix='wokwi-'):
+        return dict(id=prefix+mid+str(minute), machine_id=mid, time=minute, source=source,
+                    timestamp=f'2026-01-05T08:0{minute}:00+01:00', temperature_c=temp,
+                    acceleration_x_m_s2=.13, vibration_mm_s=None, current_a=None, running=running,
+                    analysis=dict(ewma=temp, lower=58, upper=62, warmup=True))
+    rows = [sample('M1', 1, 59, True), sample('M1', 2, 59.3, True), sample('M2', 2, 82, True),
+            sample('M3', 2, 60, False), sample('M4', 2, 60, None),
+            sample('M1', 3, 70, True, 'SIMULATED'), sample('M1', 4, 95, True, prefix='manual-')]
+    rows[1].update(current_a=7.5, vibration_mm_s=1.8, cycle_time_s=45., produced_quantity=2)
+    rows[3].update(current_a=0., vibration_mm_s=0., cycle_time_s=None, produced_quantity=0)
+
+    def get_data(method, path, **kwargs):
+        if path == '/telemetry/status':
+            return dict(source_counts={'IMPORTED': 6}, streams=[
+                dict(machine_id=f'M{i}', source='IMPORTED', config={'temperature_limit': 80})
+                for i in range(1, 5)])
+        if path == '/telemetry/readings':
+            machine = kwargs['params'].get('machine_id')
+            return [r for r in rows if not machine or r['machine_id'] == machine]
+        return original(method, path, **kwargs)
+
+    module.api = get_data
+    page = page_test('sensors', 'sensors')
+    assert not page.exception, [e.message for e in page.exception]
+    overview = page.dataframe[0].value
+    assert list(overview['Température (°C)']) == [59.3, 82, 60, 60]
+    assert list(overview['Seuil atteint']) == ['Non', 'Oui', 'Non', 'Non']
+    assert list(overview['État']) == ['En marche', 'En marche', 'Arrêt signalé', 'Indéterminé']
+    assert overview['Vibration estimée (mm/s)'][0] == 1.8
+    assert overview['Courant (A)'][0] == 7.5
+    assert overview['Pièces / minute'][2] == 0 and overview['Cycle moyen (s)'].isna()[2]
+    page.toggle[0].set_value(True).run()
+    assert not page.exception, [e.message for e in page.exception]
+    assert list(page.dataframe[1].value['Minute simulée']) == [2, 1]
+    assert page.dataframe[1].value['Pièces terminées'][0] == 2
+    assert page.dataframe[1].value['Cycle moyen (s)'][0] == 45

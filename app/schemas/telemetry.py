@@ -17,7 +17,17 @@ class Reading(Contract):
     acceleration_z_m_s2: float | None = Field(default=None,ge=-200,le=200,allow_inf_nan=False)
     vibration_mm_s: float | None = Field(default=None,ge=0,le=100,allow_inf_nan=False)
     current_a: float | None = Field(default=None,ge=0,le=1000,allow_inf_nan=False)
+    cycle_time_s: float | None = Field(default=None,gt=0,le=86400,strict=True,allow_inf_nan=False)
+    produced_quantity: int | None = Field(default=None,ge=0,le=1000000,strict=True)
     running: bool | None = None
+
+    @model_validator(mode='after')
+    def consistent_cycle(self):
+        if self.produced_quantity == 0 and self.cycle_time_s is not None:
+            raise ValueError('Aucun cycle termine pour cette mesure.')
+        if self.running is False and (self.produced_quantity or self.cycle_time_s is not None):
+            raise ValueError('Production impossible pendant un arret.')
+        return self
 
 
 class MonitorConfig(Contract):

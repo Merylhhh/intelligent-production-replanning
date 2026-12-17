@@ -54,6 +54,25 @@ def test_optional_simulated_metrics_reach_sensor_contract():
     assert payload['policy_mode'] == 'REVIEW'
 
 
+@pytest.mark.parametrize('qty,cycle', [(0, None), (2, 45.04)])
+def test_cycle_metrics_round_trip(qty, cycle):
+    raw = json.dumps(dict(temperature_c=60, produced_quantity=qty, cycle_time_s=cycle)).encode()
+    payload = reading_payload(raw, 'M1', TWIN, 12, 'cycle')
+    reading = Reading.model_validate(payload['readings'][0])
+    assert (reading.produced_quantity, reading.cycle_time_s) == (qty, cycle)
+
+
+@pytest.mark.parametrize('qty,cycle,running', [
+    (-1, None, True), (True, 1, True), (1.2, 4, True), (0, 12, True),
+    (1, 0, True), (1, float('nan'), True), (1, 12, False), (1, True, True)])
+def test_invalid_cycle_metrics_rejected_by_both_layers(qty, cycle, running):
+    values = dict(temperature_c=60, produced_quantity=qty, cycle_time_s=cycle, running=running)
+    with pytest.raises(ValueError):
+        reading_payload(json.dumps(values).encode(), 'M2', TWIN, 12, 'bad-cycle')
+    with pytest.raises(ValueError):
+        Reading(machine_id='M2', source='IMPORTED', timestamp=TWIN['origin'], time=0, **values)
+
+
 def test_sensor_acceleration_and_state_are_preserved():
     payload = reading_payload(b'{"temperature_c":60,"acceleration_x_m_s2":1.2,"acceleration_y_m_s2":0,"acceleration_z_m_s2":9.81,"running":false}',
                               'M2', TWIN, 12, 'test-12')
