@@ -31,6 +31,8 @@ def test_api_preflight_checks_schema_at_root_and_rejects_old_backend():
         return httpx.Client(base_url='http://local/api/', transport=httpx.MockTransport(handler))
     with api_with({'expected_revision': {}, 'expected_plan_id': {}}) as api:
         check_api_version(api)
+        with pytest.raises(ValueError, match='API ancienne'):
+            check_api_version(api, require_stop_review=True)
     with api_with({'readings': {}}) as api:
         with pytest.raises(ValueError, match='API ancienne'):
             check_api_version(api)

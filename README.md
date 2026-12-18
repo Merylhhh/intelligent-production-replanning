@@ -3,6 +3,10 @@
 Pour rejouer les capteurs Wokwi des quatre machines selon le planning accepté,
 voir [le guide de simulation pilotée par le planning](docs/PLAN-DRIVEN-WOKWI.md).
 
+Pour vérifier une panne avant de modifier le jumeau, ouvrir **Sources et capteurs simulés**
+→ **Alertes et politique** → **Examiner l’arrêt**. Le [guide de décision](docs/SENSOR-PIPELINE.md#examiner-un-arrêt)
+explique comment vérifier la reprise, ajuster la durée et comparer EDD et ATC.
+
 Pour tester hors ligne un agent qui choisit entre EDD, ATC et CP-SAT,
 consulter [l'expérience RL et le plan d'intégration](docs/RL.md).
 

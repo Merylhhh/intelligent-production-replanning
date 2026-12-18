@@ -1,0 +1,123 @@
+from datetime import datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from app.database.database import get_session
+from app.main import app
+from app.models.entities import EventRow, VersionRow
+from app.schemas.domain import SolveRequest
+from app.schemas.telemetry import IngestRequest, Reading
+from app.services.workflow import Workflow
+
+
+@pytest.fixture
+def scenario(db):
+    flow = Workflow(db)
+    factory = flow.seed()
+    initial = flow.propose(SolveRequest(method='EDD'))
+    flow.decide(initial['id'], True, 'Référence initiale')
+
+    def signal(minute, running, machine='M2', source='IMPORTED'):
+        return Reading(machine_id=machine, source=source, time=minute, temperature_c=60,
+                       timestamp=datetime.fromisoformat(factory.origin) + timedelta(minutes=minute),
+                       running=running)
+
+    app.dependency_overrides[get_session] = lambda: db
+    try:
+        with TestClient(app) as client:
+            yield client, flow, signal
+    finally:
+        del app.dependency_overrides[get_session]
+
+
+def ingest(client, *readings):
+    response = client.post('/api/telemetry/ingest', json=IngestRequest(readings=readings).model_dump(mode='json'))
+    assert response.status_code == 201, response.text
+    return response.json()['alerts']
+
+
+def confirmation(preview):
+    return {key: preview['policy']['stop_review'][key] for key in ('duration_minutes', 'review_id')}
+
+
+def test_stop_restart_preview_confirm_and_replan(scenario, db):
+    client, flow, signal = scenario
+    before = flow.twin()
+    alert, = ingest(client, signal(10, True), signal(11, False))
+    path = f"/api/telemetry/alerts/{alert['id']}"
+    estimate = client.get(path+'/review').json()
+    assert estimate['policy']['duration'] == 120
+    assert 'OP-C05' in estimate['policy']['affected_operations']
+    ingest(client, signal(12, True))
+    assert client.post(path+'/event', json=confirmation(estimate)).status_code == 409
+    assert client.post(path+'/event').status_code == 409
+    assert client.get(path+'/review?duration_minutes=120').status_code == 422
+    preview = client.get(path+'/review').json()
+    evidence = preview['policy']['stop_review']
+    assert evidence['basis'] == 'RESTART' and evidence['first_restart'] == 12
+    assert evidence['duration_minutes'] == 1 and evidence['configured_minutes'] == 120
+    assert preview['policy']['affected_operations'] == ['OP-C01']
+    assert [c['method'] for c in preview['comparisons']] == ['EDD', 'ATC']
+    assert all(c['kpis'] and c['status'] == 'FEASIBLE' for c in preview['comparisons'])
+    assert db.scalar(select(func.count()).select_from(EventRow)) == 0
+    assert db.scalar(select(func.count()).select_from(VersionRow)) == 1
+    assert flow.twin() == before
+    result = client.post(path+'/event', json=confirmation(preview)).json()
+    assert result['alert']['policy']['human_confirmed']
+    assert client.post(path+'/event', json=confirmation(preview)).json()['already_created']
+    assert client.get(path+'/review').status_code == 409
+    db.expire_all()
+    event = flow.repo.event(result['event_id'])
+    assert event.payload['duration'] == 1 and event.payload['time'] == 11
+    assert event.analysis['stop_review'] == evidence
+    assert flow.twin()['applied_plan_stale']
+    proposal = client.post(f'/api/events/{event.id}/replan', json={'method': 'EDD'}).json()
+    task = next(t for t in proposal['plan']['tasks'] if t['operation_id'] == 'OP-C01')
+    assert task['pauses'] == [{'start': 11, 'end': 12}]
+    assert proposal['kpis']['weighted_tardiness'] == preview['comparisons'][0]['kpis']['weighted_tardiness']
+    assert client.post(f"/api/schedules/{proposal['id']}/accept", json={'comment': 'Validé'}).status_code == 200
+    assert not flow.twin()['applied_plan_stale']
+    assert db.scalar(select(func.count()).select_from(EventRow)) == 1
+
+
+def test_stop_evidence_is_per_stream_and_ends_at_first_restart(scenario):
+    client, _, signal = scenario
+    alert, = ingest(client, signal(11, False), signal(12, True, 'M1'), signal(12, True, source='SIMULATED'),
+                    signal(12, None))
+    path = f"/api/telemetry/alerts/{alert['id']}"
+    first = client.get(path+'/review?duration_minutes=4').json()
+    assert first['policy']['stop_review']['first_restart'] is None
+    ingest(client, signal(13, False), signal(16, True), signal(17, False), signal(18, True))
+    # Four minutes still fits the bounds, but the evidence supporting it changed.
+    assert client.post(path+'/event', json=confirmation(first)).status_code == 409
+    current = client.get(path+'/review?duration_minutes=4').json()
+    evidence = current['policy']['stop_review']
+    assert (evidence['minimum_minutes'], evidence['maximum_minutes']) == (3, 5)
+    assert evidence['basis'] == 'PLANNER'
+    for invalid in (2, 6):
+        assert client.get(path+f'/review?duration_minutes={invalid}').status_code == 422
+    assert client.post(path+'/event', json=confirmation(current)).status_code == 201
+
+
+def test_stop_confirmation_tracks_applied_plan(scenario):
+    client, flow, signal = scenario
+    alert, = ingest(client, signal(11, False))
+    path = f"/api/telemetry/alerts/{alert['id']}"
+    preview = client.get(path+'/review').json()
+    new = flow.propose(SolveRequest(method='ATC'))
+    flow.decide(new['id'], True, 'Autre référence')
+    assert client.post(path+'/event', json=confirmation(preview)).status_code == 409
+    fresh = client.get(path+'/review?duration_minutes=30').json()
+    assert client.post(path+'/event', json=confirmation(fresh)).status_code == 201
+
+
+def test_stop_at_horizon_cannot_create_block(scenario):
+    client, flow, signal = scenario
+    alert, = ingest(client, signal(flow.repo.load().horizon, False))
+    path = f"/api/telemetry/alerts/{alert['id']}"
+    preview = client.get(path+'/review').json()
+    assert preview['policy']['status'] == 'OUTSIDE_HORIZON'
+    assert not preview['comparisons']
+    assert client.post(path+'/event', json=confirmation(preview)).status_code == 409

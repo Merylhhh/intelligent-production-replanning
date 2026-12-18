@@ -4,10 +4,11 @@ from sqlalchemy import select,func
 from sqlalchemy.orm import Session
 from app.models.entities import SensorReadingRow,DetectorStateRow,AlertRow
 from app.schemas.domain import Plan
-from app.schemas.telemetry import Reading,IngestRequest,SensorSimulation,MonitorConfig
+from app.schemas.telemetry import Reading,IngestRequest,SensorSimulation,MonitorConfig,StopConfirmation
 from app.monitoring.ewma import evaluate
 from app.monitoring.policy import assess,proposed_event
 from app.services.sensor_simulation import generate_readings
+from app.services.stop_review import StopWindow, review_policy, compare_impact
 from app.services.workflow import Workflow,ConflictError
 
 
@@ -103,21 +104,68 @@ class TelemetryService:
         event.analysis = {**event.analysis,'origin':'SENSOR_POLICY','alert_id':alert.id,
                           'reading_id':alert.reading_id,'source':alert.payload['source'],
                           'policy_reason':policy['reason'],'assumption':policy['assumption']}
+        if 'stop_review' in policy:
+            event.analysis = {**event.analysis, 'stop_review': policy['stop_review']}
         alert.event_id = result['id']
         alert.policy = {**policy,'status':'EVENT_CREATED','event_id':result['id'],
                         'requires_replanning':result['replanning_required']}
         self.session.flush()
         return result
 
-    def confirm_event(self, alert_id: str) -> dict:
-        self.flow.repo.lock()
+    def _alert(self, alert_id: str) -> AlertRow:
         row = self.session.get(AlertRow,alert_id)
         if row is None or row.reading_id is None:
             raise LookupError('Alerte de mesure introuvable')
+        return row
+
+    def _stop_window(self, alert: dict) -> StopWindow:
+        # The history table in the dashboard is paginated. Use the full stream here.
+        minute = SensorReadingRow.planning_time
+        running = SensorReadingRow.payload['running'].as_boolean()
+        stream = (SensorReadingRow.machine_id == alert['resource_id'],
+                  SensorReadingRow.source == alert['source'], minute >= alert['time'])
+        restart = self.session.scalar(select(func.min(minute)).where(*stream, running.is_(True)))
+        stopped = select(func.max(minute)).where(*stream, running.is_(False))
+        if restart is not None:
+            stopped = stopped.where(minute < restart)
+        return StopWindow(alert['time'], self.session.scalar(stopped), restart)
+
+    def _stop_policy(self, row: AlertRow, duration_minutes: int | None):
+        factory, current = self.flow.repo.load(), self.flow.repo.current()
+        plan = Plan.model_validate(current.plan) if current else None
+        policy = review_policy(row.id, row.payload, self._stop_window(row.payload), factory, plan,
+                               current.id if current else None,
+                               bool(current and current.basis_revision != factory.revision), duration_minutes)
+        return factory, plan, policy
+
+    def review_stop(self, alert_id: str, duration_minutes: int | None = None) -> dict:
+        self.flow.repo.lock()
+        row = self._alert(alert_id)
+        if row.payload['type'] != 'SENSOR_STOP':
+            raise ValueError('Cet aperçu concerne uniquement les alertes d’arrêt.')
+        if row.event_id:
+            raise ConflictError('Un événement est déjà lié à cette alerte.')
+        factory, plan, policy = self._stop_policy(row, duration_minutes)
+        return dict(policy=policy, comparisons=compare_impact(factory, plan, policy))
+
+    def confirm_event(self, alert_id: str, confirmation: StopConfirmation | None = None) -> dict:
+        self.flow.repo.lock()
+        row = self._alert(alert_id)
         if row.event_id:
             return dict(alert=alert_dict(row),event_id=row.event_id,already_created=True)
-        config = MonitorConfig.model_validate(row.payload['monitor_config'])
-        policy = self._policy(row.payload,config)
+        if row.payload['type'] == 'SENSOR_STOP':
+            if confirmation is None:
+                raise ConflictError('Examinez la durée de l’arrêt avant de confirmer.')
+            try:
+                _, _, policy = self._stop_policy(row, confirmation.duration_minutes)
+            except ValueError as exc:
+                raise ConflictError('Durée périmée. Actualisez l’aperçu de l’arrêt.') from exc
+            if confirmation.review_id != policy['stop_review']['review_id']:
+                raise ConflictError('Mesures ou planning modifiés. Actualisez l’aperçu de l’arrêt.')
+        else:
+            if confirmation is not None:
+                raise ValueError('La durée ne peut être choisie que pour un arrêt.')
+            policy = self._policy(row.payload, MonitorConfig.model_validate(row.payload['monitor_config']))
         if policy['status'] not in {'READY','REVIEW_REQUIRED','NO_IMPACT'}:
             raise ConflictError(policy['reason'])
         result = self._create_event(row,{**policy,'human_confirmed':True})

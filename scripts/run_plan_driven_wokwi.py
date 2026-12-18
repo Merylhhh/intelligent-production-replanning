@@ -91,13 +91,15 @@ def capture(api, count, *, faults=(), seed=42):
     return twin, current, start, points
 
 
-def check_api_version(api):
+def check_api_version(api, *, require_stop_review=False):
     response = api.get(str(api.base_url.copy_with(path='/openapi.json')))
     response.raise_for_status()
-    schemas = response.json().get('components', {}).get('schemas', {})
+    spec = response.json()
+    schemas = spec.get('components', {}).get('schemas', {})
     properties = schemas.get('IngestRequest', {}).get('properties', {})
     readings = schemas.get('Reading', {}).get('properties', {})
-    if (not {'expected_revision', 'expected_plan_id'} <= properties.keys()
+    if ((require_stop_review and '/api/telemetry/alerts/{alert_id}/review' not in spec.get('paths', {}))
+            or not {'expected_revision', 'expected_plan_id'} <= properties.keys()
             or not {'cycle_time_s', 'produced_quantity'} <= readings.keys()):
         raise ValueError('API ancienne : redemarrer le backend ou utiliser scripts/start_wokwi.py.')
 

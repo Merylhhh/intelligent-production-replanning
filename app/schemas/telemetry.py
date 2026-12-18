@@ -56,6 +56,11 @@ class IngestRequest(Contract):
     expected_plan_id: str | None = None
 
 
+class StopConfirmation(Contract):
+    duration_minutes: int = Field(ge=1, le=1000000, strict=True)
+    review_id: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
 class SensorSimulation(Contract):
     machine_id: str = Field(min_length=1,max_length=100)
     scenario: Literal['NORMAL','TEMPERATURE_DRIFT','STOP'] = 'TEMPERATURE_DRIFT'

@@ -79,7 +79,7 @@ Le test Wokwi a signalé un arrêt à la minute 11 puis une reprise à la minute
 
 Sur une copie en mémoire du planning EDD accepté de révision 3, les trois méthodes ont produit des plannings valides terminés dans SimPy. Pour une interruption d'une minute, EDD et CP-SAT ont obtenu zéro retard pondéré et 75 % de stabilité. Pour l'hypothèse de 120 minutes, le retard pondéré était de 45 pour les deux méthodes, avec 25 % de stabilité pour EDD et 66,7 % pour CP-SAT. Ce cas isolé illustre l'importance de la durée et reste distinct de l'entraînement synthétique.
 
-Avant de brancher l'agent, prévoir une confirmation de durée et une nouvelle lecture de l'état courant au moment de créer l'événement. Si la presse a redémarré, présenter l'arrêt observé et demander de réévaluer l'impact. Conserver séparément l'estimation disponible à la décision et la durée constatée ensuite. Utiliser la durée constatée pour l'évaluation future uniquement lorsqu'elle est devenue observable.
+En mode `REVIEW`, [l’examen de l’arrêt](SENSOR-PIPELINE.md#examiner-un-arrêt) utilise les signaux disponibles avant confirmation. L’API vérifie à nouveau les mesures et le planning à la création de l’événement. Le champ `stop_review` conserve l’estimation initiale, la reprise éventuelle et la durée retenue. Pour évaluer un agent qui décide à la minute 11, exclure de ses entrées toute observation arrivée à la minute 12.
 
 ## 3. Ordre de réalisation
 

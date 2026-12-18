@@ -27,7 +27,7 @@ def available_port():
 def compatible_api(url):
     try:
         with httpx.Client(base_url=url + '/api/', timeout=3, trust_env=False) as client:
-            check_api_version(client)
+            check_api_version(client, require_stop_review=True)
             response = client.get('health')
             response.raise_for_status()
             return response.json().get('status') == 'ok'

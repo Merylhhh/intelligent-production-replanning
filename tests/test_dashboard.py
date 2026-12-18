@@ -271,6 +271,45 @@ def test_sensor_alert_requires_confirmation_before_event(ui_backend):
     assert any(c[:2]==('POST','/telemetry/alerts/sensor-alert/event') for c in ui_backend.calls)
 
 
+def test_review_stop_before_creating_event(ui_backend, monkeypatch):
+    alert = dict(id='stop', resource_id='M2', type='SENSOR_STOP', time=11, source='IMPORTED',
+                 reading_id='wokwi-stop', description='Arrêt', event_id=None, policy={'status': 'READY'})
+    kpis = dict(weighted_tardiness=0, late_orders=0, makespan=320, stability=.75, on_time_delivery=1)
+
+    def api(method, path, **kwargs):
+        if path == '/telemetry/alerts':
+            return [alert]
+        if path == '/telemetry/alerts/stop/review':
+            duration = kwargs.get('params', {}).get('duration_minutes', 3)
+            evidence = dict(minimum_minutes=1, maximum_minutes=3, duration_minutes=duration,
+                            last_stopped=11, first_restart=14, configured_minutes=120, review_id=str(duration)*64)
+            return dict(policy=dict(stop_review=evidence, assumption='Reprise', status='READY',
+                                   affected_operations=['OP-C01']),
+                        comparisons=[dict(method=m, kpis=kpis) for m in ('EDD', 'ATC')])
+        return ui_backend.api(method, path, **kwargs)
+
+    monkeypatch.setattr('dashboard.components.telemetry.api', api)
+    monkeypatch.setattr('dashboard.pages.sensors.api', api)
+    page = page_test('sensors', 'sensors')
+    page.selectbox(key='sensor-machine').set_value('M2').run()
+    page.toggle(key='sensor-stop-review').set_value(True).run()
+    assert not page.exception, [e.message for e in page.exception]
+    assert list(page.dataframe[-1].value['Méthode']) == ['EDD', 'ATC']
+    def create_button():
+        return next(x for x in page.button if x.label == 'Créer l’événement depuis cette alerte')
+    assert create_button().disabled
+    next(x for x in page.checkbox if 'Je confirme l’arrêt' in x.label).check().run()
+    assert not create_button().disabled
+    next(x for x in page.number_input if x.label == 'Durée proposée (min)').set_value(2).run()
+    assert create_button().disabled
+    assert all(method == 'GET' for method, _, _ in ui_backend.calls)
+    next(x for x in page.checkbox if 'pendant 2 min' in x.label).check().run()
+    create_button().click().run()
+    assert not page.exception
+    assert [c for c in ui_backend.calls if c[0] == 'POST'] == [
+        ('POST', '/telemetry/alerts/stop/event', {'json': {'duration_minutes': 2, 'review_id': '2'*64}})]
+
+
 def test_sensor_series_and_control_limits_render(ui_backend):
     from app.schemas.telemetry import SensorSimulation
     from app.services.sensor_simulation import generate_readings

@@ -25,7 +25,7 @@ Le lanceur démarre au besoin le conteneur PostgreSQL existant, une API compatib
 1. Ouvrir **Sources et capteurs simulés** puis cliquer sur **Actualiser les mesures**.
 2. Dans **Dernières mesures Wokwi**, vérifier que M1 à M4 affichent la même minute. Le tableau retient pour chaque presse le dernier relevé du connecteur Wokwi parmi les 300 observations les plus récentes.
 3. Choisir **Machine observée** puis **Mesures et EWMA** et activer **Afficher uniquement les mesures Wokwi**. La mesure la plus récente figure en haut du tableau. Les relevés Wokwi portent la source `IMPORTED` et un identifiant préfixé par `wokwi-`. Le générateur local utilise `SIMULATED`.
-4. Consulter **Alertes et politique** pour examiner les dépassements et arrêts. La politique `REVIEW` laisse la création d'un événement au planificateur.
+4. Consulter **Alertes et politique** et activer **Examiner l’arrêt**. Attendre la mesure de reprise si elle est prévue dans le scénario, puis vérifier la durée et [comparer EDD et ATC](SENSOR-PIPELINE.md#examiner-un-arrêt). La politique `REVIEW` laisse la création d'un événement au planificateur.
 
 ### Tester une surchauffe et un arrêt indépendants
 
