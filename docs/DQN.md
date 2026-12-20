@@ -1,8 +1,8 @@
-# Double DQN en observation
+# Double DQN pour la replanification
 
 Après un événement, ouvrir **Replanification intelligente**, calculer une proposition,
-puis développer **RL expérimental**. La méthode choisie par le planificateur reste la seule
-exécutée. Les scores Q indiquent un rendement estimé pour chaque méthode. Ils ne sont
+puis développer **RL expérimental**. Le [mode](RL-ASSISTED.md) détermine qui choisit la méthode.
+Le planificateur conserve la validation finale. Les scores Q indiquent un rendement estimé pour chaque méthode. Ils ne sont
 ni des probabilités de succès ni des KPI mesurés sur la proposition.
 
 FastAPI joint le résultat à `configuration.rl.dqn` et à la réponse de

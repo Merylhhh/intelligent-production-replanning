@@ -25,7 +25,9 @@ Pour vérifier une panne avant de modifier le jumeau, ouvrir **Sources et capteu
 → **Alertes et politique** → **Examiner l’arrêt**. Le [guide de décision](docs/SENSOR-PIPELINE.md#examiner-un-arrêt)
 explique comment vérifier la reprise, ajuster la durée et comparer EDD et ATC.
 
-Les sélecteurs RL tabulaire, [Double DQN](docs/DQN.md) et [PPO](docs/PPO.md) comparent EDD, ATC et CP-SAT en mode observation.
+La [replanification assistée](docs/RL-ASSISTED.md) propose trois modes. En observation (défaut),
+le planificateur choisit. En manuel, les agents sont désactivés. En assistance, [Double DQN](docs/DQN.md)
+choisit EDD, ATC ou CP-SAT avec repli sur CP-SAT. FQI et [PPO](docs/PPO.md) restent consultatifs.
 Voir le [rapport comparatif sur 500 journées](output/pdf/benchmark-ppo-replanification.pdf).
 Dans **Replanification intelligente**, calculer une proposition puis ouvrir
 **RL expérimental**. Voir [les résultats et le guide de reproduction](docs/RL.md).
@@ -348,4 +350,4 @@ base a conserver : les migrations inverses peuvent supprimer les donnees du sche
 - EDD/ATC ne garantissent pas une amelioration ; un echec heuristique est UNKNOWN.
 - Seul CP-SAT OPTIMAL certifie l'optimalite du modele et de ses poids.
 - EWMA est implémenté avec une référence configurable non calibrée sur une usine réelle.
-- Le sélecteur RL reste en observation. Gymnasium, CUSUM, Isolation Forest, capteurs physiques, OPC UA et MES/ERP restent futurs.
+- La validation humaine reste obligatoire en assistance RL. Gymnasium, CUSUM, Isolation Forest, capteurs physiques, OPC UA et MES/ERP restent futurs.

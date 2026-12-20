@@ -54,5 +54,5 @@ GET /api/events/{event_id}/recommendation renvoie le champ ppo. Après calcul, o
 **Replanification intelligente** puis **RL expérimental**. Les probabilités expriment la
 préférence de l’acteur pour les trois méthodes. Elles ne mesurent pas les chances de succès.
 La méthode la plus probable est affichée sans exploration. En dehors du périmètre entraîné
-ou si le fichier manque, le modèle peut s’abstenir. La proposition garde la méthode choisie
-par le planificateur et ses contrôles habituels.
+ou si le fichier manque, le modèle peut s’abstenir. PPO reste consultatif. En mode assisté, Double DQN choisit la méthode
+et le planificateur garde la décision finale.

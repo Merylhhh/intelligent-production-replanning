@@ -4,7 +4,10 @@
 
 L'agent choisit **EDD, ATC ou CP-SAT**. Les solveurs construisent le planning. Le validateur contrôle les contraintes. Le planificateur accepte ou rejette la proposition. Cette séparation reprend les phases 4 à 7 du schéma du projet.
 
-## Sélecteur intégré en observation
+Consulter le [guide des trois modes, du test Wokwi et du réentraînement](RL-ASSISTED.md).
+Les résultats ci-dessous décrivent les expériences historiques.
+
+## Sélecteur tabulaire en observation
 
 Le modèle `app/rl/policy.json` est lu avant le calcul d’une proposition liée à un événement.
 Le choix manuel reste celui du solveur exécuté. L’API conserve les deux choix, la version,
