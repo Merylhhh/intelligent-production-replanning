@@ -4,6 +4,15 @@ Le prototype utilise un DS18B20, un MPU6050 et un interrupteur **simulés** avec
 
 `Wokwi → broker MQTT public → connecteur Python local → FastAPI → PostgreSQL → EWMA / alertes → Streamlit`.
 
+## Configuration Wokwi actuelle
+
+Pour le contrat à quatre machines avec les champs `machine`, `temperature`,
+`vibration`, `cycle_time` et `running`, l’API s’abonne elle-même à
+`ipr-maryam-7391/machines/+/metrics`. Aucun bridge séparé n’est nécessaire.
+Le broker, les alias, les seuils, les états des cartes et les étapes de lancement
+sont décrits dans le guide actuel [simulateur.md](simulateur.md). Les instructions
+ci-dessous correspondent à l’ancien prototype à une machine et à son ancien topic.
+
 Il ne connecte aucun capteur physique. Le MPU6050 fournit une accélération en m/s²,
 pas une vitesse vibratoire en mm/s. Le commutateur représente un état marche/arrêt.
 Courant et vitesse vibratoire restent absents (`null`), pas inventés. Une température élevée ne crée pas une
@@ -54,15 +63,33 @@ permet d'examiner l'impact d'un événement ; il n'est pas requis pour enregistr
    dans le moniteur série. Le connecteur affiche la température enregistrée.
 7. Dans le tableau de bord, ouvrir **Sources et capteurs simulés**, sélectionner
    M2 et consulter **Mesures et EWMA**. Actualiser la page si nécessaire.
-8. Cliquer sur le DS18B20 dans Wokwi et déplacer le curseur de 60 °C à 85 °C.
-   Vérifier les mesures et **Alertes et politique**. Examiner l'alerte avant toute
-   confirmation d'événement. Arrêter le connecteur avec Ctrl+C à la fin.
+8. Cliquer sur le commutateur de la machine dans Wokwi pour signaler `running=false`.
+   Vérifier **Alertes et politique** : si le planning accepté comporte une opération
+   touchée, l'événement `MACHINE_DOWN` est créé automatiquement. Le DS18B20 peut
+   aussi produire une alerte thermique, mais celle-ci reste à confirmer humainement.
+   Arrêter le connecteur avec Ctrl+C à la fin.
 
 Le MPU6050 fournit X, Y et Z en m/s², y compris la gravité ; il ne mesure pas
 directement les mm/s. Le commutateur représente l'état machine : non relié à la
 masse = marche, relié à la masse = arrêt. Les lectures sont automatiques, mais
 les valeurs des composants restent réglées par l'utilisateur dans le navigateur.
-La détection d'arrêt exige une confirmation humaine via le mode REVIEW.
+Le connecteur MQTT utilise `AUTO_STOP` par défaut : un message `running=false`
+crée automatiquement un événement `MACHINE_DOWN` uniquement si un planning accepté
+est appliqué, qu'une opération de cette machine chevauche l'arrêt estimé et qu'aucune
+indisponibilité ou perturbation obsolète ne bloque la décision. La durée estimée
+provient de `stop_minutes` (120 minutes par défaut), pas d'une durée mesurée.
+Pour conserver l'examen manuel, lancer le connecteur avec `--policy-mode REVIEW`.
+Une alerte thermique ou EWMA n'est jamais convertie automatiquement en panne.
+L'événement peut rendre le planning appliqué obsolète : il faut ensuite générer,
+comparer et accepter ou rejeter humainement le nouveau planning. Aucun planning
+n'est appliqué automatiquement.
+
+Le replay planifié (`scripts/run_plan_driven_wokwi.py`) utilise aussi `AUTO_STOP` par
+défaut. Ses valeurs `running=false` représentent une panne déjà enregistrée dans le
+planning et les indisponibilités, donc l'API évite de créer un événement en double.
+Pour tester des arrêts capteur sur les quatre machines, lancer le scénario fixe avec
+`scripts/run_wokwi_four_demo.py` ; il peut aussi être lancé en mode `REVIEW` avec
+`--policy-mode REVIEW`.
 
 Chaque publication acceptée avance d'une minute **simulée**, même si les envois
 sont espacés de 10 secondes réelles. Le connecteur reprend après la dernière

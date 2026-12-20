@@ -1,6 +1,13 @@
 """Transformations d'affichage uniquement : aucun KPI metier ni etat persiste modifie."""
 import pandas as pd
-from dashboard.components.design import label
+from dashboard.components.design import COLORS, label
+
+HIGH_PRIORITY_THRESHOLD = 8
+
+
+def priority_display(value: int) -> str:
+    level = "Élevée" if value >= HIGH_PRIORITY_THRESHOLD else "Standard"
+    return f"{level} · {value}/10"
 
 
 def version_name(version: dict) -> str:
@@ -35,15 +42,17 @@ def change_rows(changes: list[dict]) -> list[dict]:
 
 
 def order_rows(orders: list[dict], current: dict | None) -> list[dict]:
-    tasks = {t['order_id']:t for t in current['plan']['tasks']} if current else {}
+    tasks = {t['order_id']: t for t in current['plan']['tasks']} if current else {}
     rows = []
     for order in orders:
         task = tasks.get(order['id'])
-        rows.append({'Ordre':order['id'],'Produit':order['product_id'],'Quantité':order['quantity'],
-                     'Priorité':order['priority'],'Réception (min)':order['received'],
-                     'Échéance (min)':order['deadline'],'Statut':label(order['status']),
-                     'Machine':task['machine_id'] if task else '—',
-                     'Retard prévu (min)':max(0,task['end']-order['deadline']) if task else None})
+        rows.append({
+            'Ordre': order['id'], 'Produit': order['product_id'],
+            'Quantit\u00e9': order['quantity'], 'Priorit\u00e9': order['priority'],
+            'R\u00e9ception (min)': order['received'], '\u00c9ch\u00e9ance (min)': order['deadline'],
+            'Statut': label(order['status']), 'Machine': task['machine_id'] if task else '\u2014',
+            'Retard pr\u00e9vu (min)': max(0, task['end'] - order['deadline']) if task else None,
+        })
     return rows
 
 
@@ -88,11 +97,15 @@ def styled_statuses(frame: pd.DataFrame, *columns: str):
     """Couleurs semantiques des statuts, sans HTML issu des donnees utilisateur."""
     def style(value: str) -> str:
         if value in {'En panne','Indisponible','Critique','Échec du calcul','Irréalisable','Modèle invalide'}:
-            return 'color:#AE3448;background-color:#FBECEF;font-weight:600'
+            return f"color:{COLORS['red']};background-color:{COLORS['error_bg']};font-weight:700"
         if value in {'Disponible','Terminée','Acceptée','Traité','Réalisable','Optimalité prouvée'}:
-            return 'color:#13765B;background-color:#EAF6F0;font-weight:600'
+            return f"color:{COLORS['green']};background-color:{COLORS['success_bg']};font-weight:700"
         if value in {'En cours','À examiner','Analysé','Attention'}:
-            return 'color:#A26415;background-color:#FFF5E6;font-weight:600'
-        return 'color:#61728B;background-color:#F1F4F8'
+            return f"color:{COLORS['orange']};background-color:{COLORS['warning_bg']};font-weight:700"
+        if isinstance(value, str) and value.startswith("Élevée"):
+            return f"color:{COLORS['purple']};background-color:{COLORS['priority_bg']};font-weight:750"
+        if isinstance(value, str) and value.startswith("Standard"):
+            return f"color:{COLORS['muted']};background-color:{COLORS['neutral_bg']};font-weight:650"
+        return f"color:{COLORS['muted']};background-color:{COLORS['neutral_bg']};font-weight:650"
     subset = [column for column in columns if column in frame]
     return frame.style.map(style,subset=subset) if subset else frame

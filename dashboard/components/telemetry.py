@@ -13,7 +13,8 @@ def alert_policy(alert: dict, key: str) -> None:
     policy = alert.get('policy') or {}
     if not policy:
         return
-    source = 'Simulée' if alert.get('source')=='SIMULATED' else 'Importée / simulateur externe'
+    source = {'SIMULATED':'Simulée','IMPORTED':'Importée','WOKWI':'Wokwi'}.get(
+        alert.get('source'),'Importée / simulateur externe')
     st.caption(f"Source : {source} · Détecteur : {alert.get('detector','Règle')} · Mesure : {alert.get('reading_id','—')}")
     st.write('**Décision :** '+POLICY_LABELS.get(policy.get('status'),policy.get('status','À examiner')))
     st.write(policy.get('reason',''))
@@ -34,4 +35,8 @@ def alert_policy(alert: dict, key: str) -> None:
 
 def source_summary(status: dict) -> str:
     counts = status.get('source_counts',{})
-    return f"{counts.get('SIMULATED',0)} mesures simulées · {counts.get('IMPORTED',0)} mesures importées · aucun capteur physique connecté"
+    return (f"{counts.get('SIMULATED',0)} mesures synthétiques · {counts.get('WOKWI',0)} mesures Wokwi · "
+            f"{counts.get('GENERATOR',0)} mesures du générateur de secours · "
+            f"{counts.get('IMPORTED',0)} mesures importées · aucune connexion de capteur physique")
+    return (f"{counts.get('SIMULATED',0)} mesures synthétiques · {counts.get('WOKWI',0)} mesures Wokwi · "
+            f"{counts.get('IMPORTED',0)} mesures importées · aucune connexion de capteur physique")

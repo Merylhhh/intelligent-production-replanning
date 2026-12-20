@@ -122,8 +122,10 @@ class SensorReadingRow(Base):
     payload: Mapped[dict] = mapped_column(JSONB)
     analysis: Mapped[dict] = mapped_column(JSONB)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    fault_label: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    fault_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     __table_args__ = (UniqueConstraint('machine_id','source','observed_at',name='uq_sensor_observation'),
-                     CheckConstraint("source IN ('SIMULATED','IMPORTED')",name='ck_sensor_source'),
+                       CheckConstraint("source IN ('SIMULATED','IMPORTED','WOKWI','GENERATOR')",name='ck_sensor_source'),
                      CheckConstraint('planning_time >= 0',name='ck_sensor_time'))
 
 

@@ -1,5 +1,23 @@
 # Intelligent Production Replanning
 
+## Recuperer le projet et ses donnees
+
+```powershell
+git clone https://github.com/Merylhhh/intelligent-production-replanning.git
+cd intelligent-production-replanning
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+notepad .env
+```
+
+Renseigner `DATABASE_URL` et `TEST_DATABASE_URL` dans `.env` avec les acces
+PostgreSQL de la machine. Ne jamais envoyer `.env` a GitHub. Pour recuperer les
+donnees d'une autre machine, transferer separement son archive `.dump` par un
+canal prive, installer PostgreSQL, configurer `.env`, puis suivre la section
+[Sauvegarde et restauration PostgreSQL](#sauvegarde-et-restauration-postgresql).
+Les archives privees ne sont pas incluses dans le depot.
+
 Pour rejouer les capteurs Wokwi des quatre machines selon le planning accepté,
 voir [le guide de simulation pilotée par le planning](docs/PLAN-DRIVEN-WOKWI.md).
 
@@ -41,7 +59,7 @@ L’index Git n’est pas modifié par les scripts d’installation ou de valida
 | Phase | Implementation |
 |---|---|
 | 1. Collecte | Dataset, commandes CSV, mesures horodatées simulées ou importées, Pydantic |
-| 2. Stockage | 13 tables PostgreSQL, migrations 0001/0002, état EWMA persistant, jumeau |
+| 2. Stockage | 14 tables PostgreSQL, migrations Alembic 0001 à 0004, état EWMA persistant, jumeau |
 | 3. Surveillance | Règles industrielles et capteurs, EWMA, preuve des alertes |
 | 4. Evenements | 4 types, impact, politique explicite, confirmation et traçabilité mesure/alerte/événement |
 | 5. Replanification | CP-SAT, EDD, ATC ; passe fige, interruption/reprise et SimPy |
@@ -77,11 +95,11 @@ n'a besoin ni d'Internet ni d'API payante pour fonctionner.
 
 Installer le serveur et les outils de ligne de commande depuis
 l'[installateur Windows officiel](https://www.postgresql.org/download/windows/).
-Docker n'est pas necessaire. Exemple avec PostgreSQL 17 : adapter le chemin a la
+Docker n'est pas necessaire. Exemple avec PostgreSQL 18 : adapter le chemin a la
 version effectivement installee. Les mots de passe sont demandes interactivement.
 
 ```powershell
-$pgBin = 'C:\Program Files\PostgreSQL\17\bin'
+$pgBin = 'C:\Program Files\PostgreSQL\18\bin'
 & "$pgBin\pg_isready.exe" -h localhost -p 5432
 & "$pgBin\createuser.exe" -h localhost -p 5432 -U postgres --pwprompt production_app
 & "$pgBin\createdb.exe" -h localhost -p 5432 -U postgres -O production_app production_replanning
@@ -210,6 +228,50 @@ séquence normale, une dérive thermique ou un arrêt, puis d’examiner les mes
 la courbe EWMA, les alertes et leur justification. Le mode par défaut est **REVIEW**.
 La confirmation d’une alerte crée un événement ; aucune proposition n’est acceptée
 automatiquement. Le guide détaille le mode optionnel **AUTO_STOP** et ses restrictions.
+
+## Sauvegarde et restauration PostgreSQL
+
+La configuration locale utilise le service Windows PostgreSQL, base
+`production_replanning` sur `localhost:5432`. Aucun conteneur Docker Compose ni
+volume Docker n'est configure pour cette base. Le service PostgreSQL conserve
+les donnees dans son repertoire persistant ; l'arret et le redemarrage du service
+ne reinitialisent pas ce repertoire. Ne pas deplacer ou desinstaller PostgreSQL
+sans sauvegarde verifiee.
+
+Creer une archive horodatee (schema et donnees) et verifier son catalogue :
+
+```powershell
+.\.venv\Scripts\python.exe scripts/backup_database.py
+```
+
+L'archive est placee dans `backups/`, dossier exclu de Git. Pour restaurer sur
+un nouveau serveur, configurer `.env` puis fournir un nom de base cible inexistant :
+
+```powershell
+.\.venv\Scripts\python.exe scripts/restore_database.py backups\production_replanning-AAAAmmjj-HHMMSS.dump --database production_replanning_recovered
+```
+
+Le script refuse la base source configuree et toute base cible deja existante.
+Apres restauration, pointer `DATABASE_URL` vers la nouvelle base et verifier
+`alembic current`. Appliquer `alembic upgrade head` seulement si le code est
+plus recent que l'archive. Pour retrouver les donnees existantes sur un autre
+poste, partager le depot GitHub et l'archive `.dump` separement par un canal
+prive ; chaque membre conserve son propre `.env` et sa base locale.
+
+## Versions du schema PostgreSQL (Alembic)
+
+Les migrations versionnent le schema, pas le serveur PostgreSQL : `upgrade head`
+applique les migrations manquantes (`0001` usine, `0002` pipeline capteurs,
+`0003` source Wokwi, `0004` generateur et verite terrain). Avant une mise a jour,
+creer une sauvegarde. Pour inspecter l'etat :
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic current
+.\.venv\Scripts\python.exe -m alembic history
+```
+
+Le seed preserve une usine deja initialisee. Eviter `alembic downgrade` sur une
+base a conserver : les migrations inverses peuvent supprimer les donnees du schema.
 
 ## Limites
 

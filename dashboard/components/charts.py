@@ -14,8 +14,8 @@ def style_figure(figure: go.Figure, height: int = 290) -> go.Figure:
         paper_bgcolor='rgba(0,0,0,0)',plot_bgcolor='rgba(0,0,0,0)',
         margin=dict(l=10,r=10,t=18,b=20),legend=dict(orientation='h',y=-0.2,x=0),
         hoverlabel=dict(bgcolor='white',font_size=12))
-    figure.update_xaxes(gridcolor='#EDF0F5',zeroline=False)
-    figure.update_yaxes(gridcolor='#EDF0F5',zeroline=False)
+    figure.update_xaxes(gridcolor=COLORS['grid'],zeroline=False)
+    figure.update_yaxes(gridcolor=COLORS['grid'],zeroline=False)
     return figure
 
 
@@ -31,21 +31,21 @@ def build_gantt(version: dict, origin: str, now: int = 0, blocks: list[dict] | N
             figure.add_trace(go.Bar(name='Indisponibilité',showlegend=False,orientation='h',
                 y=[block['resource_id']],base=[(base+timedelta(minutes=block['start'])).isoformat()],
                 x=[(min(last_end,block['end'])-block['start'])*60000],width=.86,
-                marker=dict(color='#FBE8EB',line=dict(width=0)),
+                marker=dict(color=COLORS['machine_block'],line=dict(width=0)),
                 hovertemplate=f"Indisponibilité · {block['start']}–{block['end']} min<extra></extra>"))
     segments = task_segments(tasks,now)
     seen: set[str] = set()
     for row in segments:
         phase, machine = row['phase'], row['machine_id']
         name = machine if phase == 'Production' else phase
-        color = colors[machine] if phase == 'Production' else '#A7B5CA' if phase == 'Configuration' else COLORS['red']
+        color = colors[machine] if phase == 'Production' else COLORS['machine_config'] if phase == 'Configuration' else COLORS['machine_pause']
         status = row['status']
         figure.add_trace(go.Bar(name=name,legendgroup=name,showlegend=name not in seen,orientation='h',
             y=[machine],base=[(base+timedelta(minutes=row['segment_start'])).isoformat()],
             x=[(row['segment_end']-row['segment_start'])*60000],width=.55,
             marker=dict(color=color,opacity=.55 if status == 'COMPLETED' else 1,
                         pattern=dict(shape='/' if phase == 'Configuration' else 'x' if phase == 'Pause' else ''),
-                        line=dict(color=COLORS['navy'] if status == 'IN_PROGRESS' else 'white',width=1.3)),
+                        line=dict(color=COLORS['text'] if status == 'IN_PROGRESS' else COLORS['card'],width=1.3)),
             text=[escape(row['order_id']) if phase == 'Production' else ''],textposition='inside',
             insidetextfont=dict(color='white',size=11),
             customdata=[[escape(row['operation_id']),escape(row['order_id']),escape(row['mold_id']),
@@ -60,7 +60,7 @@ def build_gantt(version: dict, origin: str, now: int = 0, blocks: list[dict] | N
     if tasks and 0 < now <= max(last_end,1):
         instant = (base+timedelta(minutes=now)).isoformat()
         figure.add_shape(type='line',xref='x',yref='paper',x0=instant,x1=instant,y0=0,y1=1,
-                         line=dict(color=COLORS['navy'],width=1,dash='dot'))
+                         line=dict(color=COLORS['purple'],width=1,dash='dot'))
         figure.add_annotation(x=instant,y=1.08,xref='x',yref='paper',text='Instant simulé',showarrow=False,font_size=10)
     return style_figure(figure,max(290,95+len(machines)*65))
 

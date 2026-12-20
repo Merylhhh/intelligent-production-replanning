@@ -2,14 +2,13 @@
 
 ## Résultat et périmètre
 
-Le MVP démontre les sept phases sans acquisition matérielle :
+Le MVP démontre les sept phases avec flux synthétiques, import et simulateur MQTT Wokwi :
 
 `mesures simulées/importées → ingestion validée → PostgreSQL → règles + EWMA →
 alerte expliquée → politique d’événement → replanification → comparaison → décision humaine`.
 
-Les imports sont des observations fournies par l’utilisateur, pas des connexions
-temps réel. Aucun état LIVE n’est accepté par le contrat des mesures. Les connecteurs
-physiques, OPC UA, ERP/MES et le RL restent des extensions futures.
+Les imports sont des observations fournies par l’utilisateur. Wokwi fournit un flux
+simulé temps réel ; aucun capteur physique, OPC UA ou connecteur ERP/MES n’est déclaré.
 
 ## Migration et lancement
 
@@ -19,7 +18,8 @@ physiques, OPC UA, ERP/MES et le RL restent des extensions futures.
 ```
 
 La migration 0002 ajoute `sensor_readings` et `sensor_detector_states`, puis les liens
-et décisions de politique dans `monitoring_alerts`. Elle ne supprime aucune donnée.
+et décisions de politique dans `monitoring_alerts`. La migration 0003 ajoute la source
+WOKWI à la contrainte de provenance, sans supprimer de données.
 Le seed conserve une usine existante, même si elle contient plus de 12 commandes.
 L’endpoint `/api/health` vérifie PostgreSQL et la révision de migration attendue.
 
@@ -43,10 +43,12 @@ deux processus pour éviter de conserver d’anciens modules Python en mémoire.
 Chaque mesure contient : identifiant, machine, source, horodatage avec fuseau,
 minute de simulation, température en °C, vibration en mm/s, courant en A et état
 marche/arrêt. Les nombres non finis, ressources inconnues et horodatages incohérents
-sont rejetés. `timestamp` doit correspondre à `Factory.origin + time minutes`.
+sont rejetés. Pour les sources SIMULATED et IMPORTED, `timestamp` doit correspondre à
+`Factory.origin + time minutes`. WOKWI conserve l’horodatage réel de réception et pointe
+`time` sur l’horloge courante de l’usine.
 `recorded_at` est la date réelle d’enregistrement, distincte de l’horodatage simulé.
-La résolution du MVP est d’une minute, avec une observation par machine/source/minute ;
-ce n’est pas encore un collecteur matériel haute fréquence.
+SIMULATED et IMPORTED suivent la résolution d’une minute. WOKWI peut enregistrer les
+mesures reçues toutes les deux secondes sans faire avancer l’horloge de production.
 
 Le générateur fournit trois scénarios reproductibles pour une graine, un instant et
 une configuration donnés : NORMAL, TEMPERATURE_DRIFT et STOP. Les valeurs par défaut
@@ -57,7 +59,8 @@ Un lot trop court ou une configuration peu sensible peut ne pas produire d’ale
 L’ingestion est atomique dans la transaction HTTP. Le même identifiant et le même
 contenu peuvent être rejoués sans redétection. Un identifiant réutilisé avec un autre
 contenu ou une observation hors ordre est refusé. Les flux SIMULATED et IMPORTED sont
-séparés par machine. Il n’y a pas de réécriture silencieuse des anciennes mesures.
+séparés par machine. Le flux WOKWI est distinct et possède sa configuration MQTT/EWMA.
+Il n’y a pas de réécriture silencieuse des anciennes mesures.
 
 ## EWMA réellement implémenté
 

@@ -6,13 +6,18 @@
 #include <DallasTemperature.h>
 #include <Adafruit_MPU6050.h>
 #include <Adafruit_Sensor.h>
+#include <math.h>
 
-// Replace this with the same unique, public topic prefix used by the connector.
+// Direct mode publishes the API contract. PLAN_DRIVEN retains its legacy bridge format.
+#ifdef PLAN_DRIVEN
 const char* TOPIC_PREFIX = "ipr-demo/REMPLACER-PAR-ID-UNIQUE";
+#else
+const char* TOPIC_PREFIX = "ipr-maryam-7391/machines";
+#endif
 const char* MACHINE_IDS[] = {"M1", "M2", "M3", "M4"};
 const int SWITCH_PINS[] = {13, 14, 25, 27};
 #ifndef SAMPLE_INTERVAL_MS
-#define SAMPLE_INTERVAL_MS 60000
+#define SAMPLE_INTERVAL_MS 2000
 #endif
 const unsigned long INTERVAL_MS = SAMPLE_INTERVAL_MS;
 #ifdef PLAN_DRIVEN
@@ -82,16 +87,35 @@ void loop() {
     const char* runningValue = running ? "true" : "false";
 #endif
     char payload[240];
+    float vibration = 2.0f;
     if (imuReady[i]) {
       sensors_event_t acceleration, rotation, sensorTemp;
       imus[i].getEvent(&acceleration, &rotation, &sensorTemp);
+#ifdef PLAN_DRIVEN
       snprintf(payload, sizeof(payload), "{\"sample_index\":%lu,\"temperature_c\":%.2f,\"acceleration_x_m_s2\":%.3f,\"acceleration_y_m_s2\":%.3f,\"acceleration_z_m_s2\":%.3f,\"running\":%s}",
                sampleIndex, temp, acceleration.acceleration.x, acceleration.acceleration.y,
                acceleration.acceleration.z, runningValue);
+#else
+      // Synthetic vibration severity derived from the Wokwi acceleration control;
+      // this is a simulation scale, not a physical conversion from m/s² to mm/s.
+      vibration = 2.0f + fabsf(acceleration.acceleration.x) * 40.0f;
+#endif
     } else {
+#ifdef PLAN_DRIVEN
       snprintf(payload, sizeof(payload), "{\"sample_index\":%lu,\"temperature_c\":%.2f,\"running\":%s}", sampleIndex, temp, runningValue);
+#endif
     }
+#ifndef PLAN_DRIVEN
+    const float cycleTime = running ? 30.1f + (vibration > 6.0f ? (vibration - 6.0f) * 2.0f : 0.0f) : 0.0f;
+    if (!running) vibration = 0.0f;
+    snprintf(payload, sizeof(payload), "{\"machine\":\"%s\",\"temperature\":%.2f,\"vibration\":%.2f,\"cycle_time\":%.2f,\"running\":%s}",
+             MACHINE_IDS[i], temp, vibration, cycleTime, running ? "true" : "false");
+#endif
+#ifdef PLAN_DRIVEN
     String topic = String(TOPIC_PREFIX) + "/" + MACHINE_IDS[i];
+#else
+    String topic = String(TOPIC_PREFIX) + "/" + MACHINE_IDS[i] + "/metrics";
+#endif
     if (mqtt.publish(topic.c_str(), payload, false)) {
       Serial.print(MACHINE_IDS[i]); Serial.print(" "); Serial.println(payload);
     } else { Serial.print(MACHINE_IDS[i]); Serial.println(": publish failed"); }

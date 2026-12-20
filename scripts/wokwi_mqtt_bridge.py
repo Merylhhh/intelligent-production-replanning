@@ -34,7 +34,7 @@ def indexed_sample(raw, start_minute):
     return start_minute + index, json.dumps(data).encode('utf-8')
 
 
-def reading_payload(raw, machine, twin, minute, reading_id):
+def reading_payload(raw, machine, twin, minute, reading_id, policy_mode='AUTO_STOP'):
     if len(raw) > 1024:
         raise ValueError('Message trop volumineux')
     data = json.loads(raw)
@@ -60,9 +60,11 @@ def reading_payload(raw, machine, twin, minute, reading_id):
     if minute > twin['horizon']:
         raise ValueError('Horizon de simulation atteint')
     timestamp = datetime.fromisoformat(twin['origin']) + timedelta(minutes=minute)
+    if policy_mode not in {'REVIEW', 'AUTO_STOP'}:
+        raise ValueError('Politique inconnue : choisir REVIEW ou AUTO_STOP')
     return {'readings': [{'id': reading_id, 'machine_id': machine, 'source': 'IMPORTED',
             'timestamp': timestamp.isoformat(), 'time': minute, **data}],
-            'policy_mode': 'REVIEW'}
+            'policy_mode': policy_mode}
 
 
 def main():
@@ -73,6 +75,8 @@ def main():
     parser.add_argument('--port', type=int, default=1883)
     parser.add_argument('--api', default='http://127.0.0.1:8000/api')
     parser.add_argument('--min-seconds', type=float, default=5)
+    parser.add_argument('--policy-mode', choices=('AUTO_STOP', 'REVIEW'), default='AUTO_STOP',
+                        help='AUTO_STOP crée automatiquement un événement uniquement pour un arrêt capteur admissible ; REVIEW demande une confirmation')
     parser.add_argument('--indexed-start-minute', type=int, default=None,
                         help='Synchroniser les machines avec sample_index et cette minute de depart')
     parser.add_argument('--expected-revision', type=int, default=None)
@@ -127,7 +131,8 @@ def main():
                     raise ValueError('Mesure ancienne, deja recue ou anterieure a l horloge de production')
             else:
                 minute = max(minute, next_available)
-            payload = reading_payload(raw, args.machine, current, minute, 'wokwi-'+uuid4().hex)
+            payload = reading_payload(raw, args.machine, current, minute, 'wokwi-'+uuid4().hex,
+                                      policy_mode=args.policy_mode)
             if args.expected_revision is not None:
                 payload['expected_revision'] = args.expected_revision
             if args.expected_plan_id is not None:

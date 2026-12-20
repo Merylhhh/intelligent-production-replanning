@@ -1,12 +1,32 @@
 """Toutes les actions du dashboard passent par l'API, jamais par SQL directement."""
+import os
+from pathlib import Path
+
 import httpx
 import streamlit as st
-from app.config import load_settings
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def api_url() -> str:
+    """Read the API URL without importing the backend package named ``app``.
+
+    Streamlit can load dashboard/app.py as a top-level module with that same name,
+    which otherwise shadows the backend Python package.
+    """
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        pass
+    else:
+        load_dotenv(PROJECT_ROOT / '.env', override=False)
+    return os.getenv('API_URL', 'http://127.0.0.1:8000').rstrip('/')
 
 
 def api(method: str, path: str, *, optional: bool = False, **kwargs):
     try:
-        with httpx.Client(base_url=load_settings().api_url,timeout=330) as client:
+        with httpx.Client(base_url=api_url(),timeout=330) as client:
             response = client.request(method,"/api"+path,**kwargs)
         if optional and response.status_code == 404:
             return None
@@ -25,7 +45,7 @@ def api(method: str, path: str, *, optional: bool = False, **kwargs):
 
 def download(path: str) -> bytes | None:
     try:
-        response = httpx.get(load_settings().api_url+"/api"+path,timeout=30)
+        response = httpx.get(api_url()+"/api"+path,timeout=30)
         response.raise_for_status()
         return response.content
     except httpx.HTTPError:

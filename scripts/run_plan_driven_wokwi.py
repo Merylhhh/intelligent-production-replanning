@@ -117,6 +117,8 @@ def main():
     parser.add_argument('--api', default='http://127.0.0.1:8000/api')
     parser.add_argument('--minutes', type=int, default=8, help='Nombre de minutes simulees, entre 1 et 12')
     parser.add_argument('--seconds-per-minute', type=int, default=10, help='Duree en secondes Wokwi par minute simulee, 10 a 20')
+    parser.add_argument('--policy-mode', choices=('AUTO_STOP', 'REVIEW'), default='AUTO_STOP',
+                        help='AUTO_STOP crée les arrêts capteur admissibles ; REVIEW conserve la confirmation manuelle')
     parser.add_argument('--prepare-only', action='store_true', help='Generer un replay sans compilation ni simulation')
     args = parser.parse_args()
     if not 1 <= args.minutes <= 12 or not 10 <= args.seconds_per_minute <= 20:
@@ -144,7 +146,8 @@ def main():
             if snapshot_key(get_json(api, 'twin')) != snapshot_key(twin):
                 raise ValueError('Etat ou planning modifie pendant la compilation ; relancer le replay.')
             bridges = subprocess.Popen([sys.executable, str(BRIDGES), '--topic-prefix', prefix, '--api', args.api,
-                '--start-minute', str(start), '--expected-revision', str(twin['revision']), '--expected-plan-id', current['id']], cwd=ROOT)
+                '--start-minute', str(start), '--policy-mode', args.policy_mode,
+                '--expected-revision', str(twin['revision']), '--expected-plan-id', current['id']], cwd=ROOT)
             time.sleep(5)
             if bridges.poll() is not None:
                 raise ValueError('Demarrage des connecteurs impossible.')

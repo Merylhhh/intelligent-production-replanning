@@ -51,6 +51,8 @@ class UIBackend:
                 '/validations':[],'/machine-history':[], '/health':{'status':'ok','database':'PostgreSQL'},
                 '/capabilities':capabilities(),
                 '/telemetry/status':{'source_counts':{},'streams':[],'hardware_connected':False},
+                '/health/mqtt':{'connected':False,'messages_received':0,'messages_recorded':0,
+                    'messages_ignored':0,'ignored_reasons':{},'last_ignored_reason':None},
                 '/telemetry/readings':[],'/telemetry/alerts':[]}
             if path=='/schedules/compare':
                 from app.schemas.domain import Plan
@@ -107,6 +109,18 @@ def test_all_pages_render(ui_backend,module,function):
     page = page_test(module,function)
     assert not page.exception,[e.message for e in page.exception]
     assert page.title
+    assert any('ipr-page-head' in item.value for item in page.markdown)
+    assert any('--ipr-primary: #6D28D9' in item.value for item in page.markdown)
+    assert all('ipr-hero' not in item.value and 'sur 12' not in item.value for item in page.markdown)
+
+
+def test_orders_page_summary_and_priority_threshold(ui_backend):
+    page = page_test('resources', 'orders')
+    markup = '\n'.join(item.value for item in page.markdown)
+    assert markup.count('class="ipr-kpi"') == 4
+    assert 'Seuil : ≥ 8/10' in markup
+    table = page.dataframe[0].value
+    assert table['Priorité'].astype(str).str.contains('/10').all()
 
 
 def test_entrypoint_navigation_renders(ui_backend):
@@ -126,7 +140,9 @@ def test_order_search_filters_results(ui_backend):
 
 def test_add_order_uses_existing_csv_endpoint(ui_backend):
     page = page_test('resources','orders')
+    page = next(x for x in page.radio if x.label=='Vue des ordres').set_value('Ajouter un ordre').run()
     next(x for x in page.text_input if x.label=='Identifiant unique').set_value('NEW-013')
+    next(x for x in page.checkbox if x.label=="Je confirme l’ajout de cet ordre").check()
     next(x for x in page.button if x.label=='Ajouter l’ordre').click().run()
     assert not page.exception,[e.message for e in page.exception]
     call = next(c for c in ui_backend.calls if c[:2]==('POST','/orders/import'))
@@ -155,7 +171,9 @@ def test_initial_planning_calls_backend(ui_backend):
 @pytest.mark.parametrize('button,suffix',[('Accepter et appliquer','accept'),('Rejeter la proposition','reject')])
 def test_decision_buttons_use_real_contract(ui_backend,button,suffix):
     page = page_test('planning','validation')
-    next(x for x in page.button if x.label==button).click().run()
+    page = next(x for x in page.radio if x.label=='Décision').set_value(button).run()
+    page = next(x for x in page.checkbox if x.label==f"Je confirme : {button.lower()} cette version").check().run()
+    next(x for x in page.button if x.label=='Confirmer la décision').click().run()
     assert not page.exception
     assert any(c[:2]==('POST',f'/schedules/proposal-002/{suffix}') for c in ui_backend.calls)
 
@@ -197,7 +215,7 @@ def test_initial_empty_state_does_not_invent_a_schedule(ui_backend):
     ui_backend.alerts = []
     page = page_test('overview','overview')
     assert not page.exception
-    assert any('premier planning' in item.value for item in page.markdown)
+    assert any('Aucun planning appliqué' in item.value for item in page.markdown)
     assert all(method=='GET' for method,_,_ in ui_backend.calls)
 
 
@@ -239,7 +257,7 @@ def test_session_settings_only_change_frontend_defaults(ui_backend):
 
 def test_order_edit_is_explicitly_unavailable(ui_backend):
     page = page_test('resources','orders')
-    assert next(x for x in page.button if x.label=='Enregistrer une modification').disabled
+    assert any('modification reste indisponible' in item.value for item in page.info)
     assert all(method=='GET' for method,_,_ in ui_backend.calls)
 
 
@@ -262,7 +280,7 @@ def test_sensor_alert_requires_confirmation_before_event(ui_backend):
     original=module.api
     module.api=lambda method,path,**kwargs:[alert] if path=='/telemetry/alerts' else original(method,path,**kwargs)
     page=page_test('sensors','sensors')
-    next(x for x in page.selectbox if x.label=='Machine observée').set_value('M2').run()
+    next(x for x in page.selectbox if x.label=='Machine à simuler').set_value('M2').run()
     button=next(x for x in page.button if x.label=='Créer l’événement depuis cette alerte')
     assert button.disabled
     next(x for x in page.checkbox if x.label=='Je confirme cette indisponibilité estimée').check().run()
@@ -285,5 +303,38 @@ def test_sensor_series_and_control_limits_render(ui_backend):
     original=module.api
     module.api=lambda method,path,**kwargs:rows if path=='/telemetry/readings' else original(method,path,**kwargs)
     page=page_test('sensors','sensors')
+    next(x for x in page.selectbox if x.label=='Source').set_value('Toutes').run()
+    next(x for x in page.selectbox if x.label=='Fenêtre de temps').set_value('Tout').run()
     assert not page.exception,[e.message for e in page.exception]
     assert len(page.dataframe[0].value)==18
+    assert list(page.dataframe[0].value.columns)==[
+        'Heure','Machine','Source','Température (°C)','Vibration (mm/s)','Cycle (s)',
+        'Accélération X (m/s²)','Accélération Y (m/s²)','Accélération Z (m/s²)',
+        'Accélération dynamique (m/s²)','Courant (A)','Pièces/min','En marche','Statut']
+    assert page.dataframe[0].value['Heure'].tolist()==sorted(
+        page.dataframe[0].value['Heure'].tolist(),reverse=True)
+
+
+def test_sensor_page_requests_readings_for_all_machines_and_sources(ui_backend):
+    import dashboard.pages.sensors as sensors
+    assert sensors.UI_REFRESH_SECONDS==2
+    page=page_test('sensors','sensors')
+    assert not page.exception,[e.message for e in page.exception]
+    request=next(call for call in ui_backend.calls if call[:2]==('GET','/telemetry/readings'))
+    assert request[2]['params']=={'limit':10000}
+    alerts=next(call for call in ui_backend.calls if call[:2]==('GET','/telemetry/alerts'))
+    assert alerts[2]=={}
+
+
+def test_sensor_page_selects_generator_when_fallback_activates(ui_backend,monkeypatch):
+    import dashboard.pages.sensors as sensors
+    original=sensors.api
+    def api(method,path,**kwargs):
+        result=original(method,path,**kwargs)
+        if path=='/health/mqtt':
+            result.update(connected=False,fallback_enabled=True,fallback_active=True,started_at='2026-12-20T14:00:00+00:00')
+        return result
+    monkeypatch.setattr(sensors,'api',api)
+    page=page_test('sensors','sensors')
+    assert not page.exception,[error.message for error in page.exception]
+    assert page.session_state['telemetry-source-filter']=='GENERATOR'

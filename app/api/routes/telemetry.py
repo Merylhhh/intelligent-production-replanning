@@ -26,8 +26,14 @@ def status(db: DB):
     return TelemetryService(db).status()
 
 
+@router.get('/health/mqtt')
+def mqtt_health():
+    from app.services.wokwi import listener
+    return listener.health()
+
+
 @router.get('/telemetry/readings')
-def readings(db: DB,machine_id: str | None=None,limit: int=Query(default=200,ge=1,le=1000)):
+def readings(db: DB,machine_id: str | None=None,limit: int=Query(default=200,ge=1,le=10000)):
     return TelemetryService(db).readings(machine_id,limit)
 
 

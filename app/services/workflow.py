@@ -46,11 +46,13 @@ class Workflow:
         self.repo.save(factory)
         return factory
 
-    def receive_event(self, event: EventInput) -> dict:
+    def receive_event(self, event: EventInput, *, allow_sensor_stop_chain: bool = False) -> dict:
         self.repo.lock()
         factory = self.repo.load()
         current = self.repo.current()
-        if current and current.basis_revision != factory.revision:
+        if allow_sensor_stop_chain and event.type.value not in ("MACHINE_DOWN", "MACHINE_DELAY"):
+            raise ConflictError("La poursuite d'un incident capteur ne concerne que les perturbations machine")
+        if current and current.basis_revision != factory.revision and not allow_sensor_stop_chain:
             raise ConflictError("Valider une proposition a jour avant un nouvel evenement ; la reference est obsolete")
         previous = Plan.model_validate(current.plan) if current else None
         updated,affected = apply_event(factory,event,previous)

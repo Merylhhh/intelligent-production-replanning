@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 *.pyo
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .venv/
 venv/
 env/
@@ -11,11 +13,29 @@ env/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+secrets.json
+secrets.toml
 
 # Databases
 *.db
 *.sqlite
 *.sqlite3
+*.dump
+*.backup
+*.sql.gz
+backups/
+postgres-data/
+postgresql-data/
+pgdata/
+docker-volumes/
+
+# Private/generated telemetry exports
+data/exports/
 
 # IDE
 .vscode/
@@ -29,3 +49,6 @@ Thumbs.db
 logs/
 outputs/
 reports/
+tmp/
+temp/
+*.log

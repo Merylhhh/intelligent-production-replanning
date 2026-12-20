@@ -1,5 +1,6 @@
 """Mesures horodatees : aucune source LIVE sans connecteur physique implemente."""
 from typing import Literal
+from math import sqrt
 from uuid import uuid4
 from pydantic import AwareDatetime,Field,model_validator
 from app.schemas.domain import Contract
@@ -8,16 +9,21 @@ from app.schemas.domain import Contract
 class Reading(Contract):
     id: str = Field(default_factory=lambda:str(uuid4()),min_length=1,max_length=100)
     machine_id: str = Field(min_length=1,max_length=100)
-    source: Literal['SIMULATED','IMPORTED']
+    source: Literal['SIMULATED','IMPORTED','WOKWI','GENERATOR']
     timestamp: AwareDatetime
     time: int = Field(ge=0,le=1000000)
     temperature_c: float = Field(ge=-50,le=500,allow_inf_nan=False)
     acceleration_x_m_s2: float | None = Field(default=None,ge=-200,le=200,allow_inf_nan=False)
     acceleration_y_m_s2: float | None = Field(default=None,ge=-200,le=200,allow_inf_nan=False)
     acceleration_z_m_s2: float | None = Field(default=None,ge=-200,le=200,allow_inf_nan=False)
+    accel_amplitude: float | None = Field(default=None,ge=0,le=400,allow_inf_nan=False)
     vibration_mm_s: float | None = Field(default=None,ge=0,le=100,allow_inf_nan=False)
+    cycle_time_s: float | None = Field(default=None,ge=0,le=86400,allow_inf_nan=False)
     current_a: float | None = Field(default=None,ge=0,le=1000,allow_inf_nan=False)
+    pieces_per_min: float | None = Field(default=None,ge=0,le=100000,allow_inf_nan=False)
     running: bool | None = None
+    fault_label: Literal['normal','thermique','vibration','arret'] | None = Field(default=None, exclude=True)
+    fault_id: str | None = Field(default=None, max_length=100, exclude=True)
 
 
 class MonitorConfig(Contract):
@@ -44,6 +50,14 @@ class IngestRequest(Contract):
     policy_mode: Literal['REVIEW','AUTO_STOP'] = 'REVIEW'
     expected_revision: int | None = Field(default=None,ge=0)
     expected_plan_id: str | None = None
+
+
+def with_acceleration_amplitude(reading: Reading) -> Reading:
+    """Recompute gravity-free acceleration only when all three axes are present."""
+    axes = (reading.acceleration_x_m_s2, reading.acceleration_y_m_s2, reading.acceleration_z_m_s2)
+    amplitude = (sqrt(axes[0] ** 2 + axes[1] ** 2 + (axes[2] - 9.81) ** 2)
+                 if all(value is not None for value in axes) else None)
+    return reading.model_copy(update={"accel_amplitude": amplitude})
 
 
 class SensorSimulation(Contract):

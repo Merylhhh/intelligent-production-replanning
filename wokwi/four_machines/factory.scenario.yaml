@@ -1,4 +1,4 @@
-name: Four machines - simulated sensor changes
+name: Four machines - simulated sensor changes and stops
 version: 1
 author: Intelligent Production Replanning
 steps:
@@ -12,6 +12,11 @@ steps:
   - set-control: {part-id: imu2, name: accelX, value: 0.04}
   - set-control: {part-id: imu3, name: accelX, value: 0.06}
   - set-control: {part-id: imu4, name: accelX, value: 0.08}
+  - set-control: {part-id: stop1, name: pressed, value: 1}
+  - set-control: {part-id: stop2, name: pressed, value: 1}
+  - set-control: {part-id: stop3, name: pressed, value: 1}
+  - set-control: {part-id: stop4, name: pressed, value: 1}
+  - wait-serial: 'SAMPLE_END:1'
   - delay: 60s
   - set-control: {part-id: temp1, name: temperature, value: 62}
   - set-control: {part-id: temp2, name: temperature, value: 85}

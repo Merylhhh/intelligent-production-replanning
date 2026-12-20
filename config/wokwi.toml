@@ -1,0 +1,49 @@
+[mqtt]
+host = "broker.hivemq.com"
+port = 1883
+topic = "ipr-maryam-7391/machines/+/metrics"
+client_id = "ipr-wokwi-dashboard"
+reconnect_min_seconds = 1
+reconnect_max_seconds = 30
+message_interval_seconds = 1
+
+[stream]
+stale_after_seconds = 5
+ui_refresh_seconds = 2
+planning_step_minutes = 1
+
+[fallback]
+fallback_generator = true
+after_seconds = 30
+
+[thresholds]
+temperature_high_c = 85.0
+temperature_clear_c = 82.0
+temperature_rise_c = 2.0
+vibration_high_mm_s = 6.0
+vibration_clear_mm_s = 5.5
+confirm_samples = 3
+clear_samples = 3
+current_high_a = 16.0
+current_low_a = 1.0
+accel_amplitude_high_m_s2 = 3.0
+production_low_pieces_per_min = 1.5
+metric_confirm_samples = 2
+metric_clear_samples = 3
+gravity_m_s2 = 9.81
+
+[ewma]
+alpha = 0.3
+target_temperature = 65.0
+baseline_sigma = 2.0
+limit_sigma = 3.0
+warmup = 3
+consecutive = 3
+stop_minutes = 120
+precaution_minutes = 15
+
+[machines]
+M1 = "M1"
+M2 = "M2"
+M3 = "M3"
+M4 = "M4"

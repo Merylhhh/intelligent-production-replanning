@@ -17,7 +17,7 @@ def test_temperature_only_is_ingested_without_fabricated_values():
     assert reading.current_a is None and reading.vibration_mm_s is None and reading.running is None
     result = evaluate(reading, MonitorConfig())
     assert [a['type'] for a in result.alerts] == ['SENSOR_TEMPERATURE']
-    assert payload['policy_mode'] == 'REVIEW'
+    assert payload['policy_mode'] == 'AUTO_STOP'
 
 
 def test_unknown_running_does_not_rearm_stop_detection():
@@ -51,7 +51,7 @@ def test_optional_simulated_metrics_reach_sensor_contract():
                               'M2', TWIN, 50, 'test-50')
     reading = Reading.model_validate(payload['readings'][0])
     assert reading.vibration_mm_s == 2.5 and reading.current_a == 8 and reading.running is True
-    assert payload['policy_mode'] == 'REVIEW'
+    assert payload['policy_mode'] == 'AUTO_STOP'
 
 
 def test_sensor_acceleration_and_state_are_preserved():

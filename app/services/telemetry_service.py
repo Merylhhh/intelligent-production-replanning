@@ -1,10 +1,10 @@
 """Ingestion atomique -> stockage -> detection -> politique -> Event Manager."""
-from datetime import datetime,timedelta
+from datetime import datetime,timedelta,timezone
 from sqlalchemy import select,func
 from sqlalchemy.orm import Session
 from app.models.entities import SensorReadingRow,DetectorStateRow,AlertRow
 from app.schemas.domain import Plan
-from app.schemas.telemetry import Reading,IngestRequest,SensorSimulation,MonitorConfig
+from app.schemas.telemetry import Reading,IngestRequest,SensorSimulation,MonitorConfig,with_acceleration_amplitude
 from app.monitoring.ewma import evaluate
 from app.monitoring.policy import assess,proposed_event
 from app.services.sensor_simulation import generate_readings
@@ -21,14 +21,24 @@ class TelemetryService:
         self.session = session
         self.flow = Workflow(session)
 
-    def _policy(self, payload: dict, config: MonitorConfig) -> dict:
+    def _policy(self, payload: dict, config: MonitorConfig, *, allow_sensor_stop_chain: bool = False) -> dict:
         factory,current = self.flow.repo.load(),self.flow.repo.current()
-        return assess(payload,factory,Plan.model_validate(current.plan) if current else None,config,
-                      reference_stale=bool(current and current.basis_revision!=factory.revision))
+        stale=bool(current and current.basis_revision!=factory.revision)
+        sensor_chain=payload['source'] in {'WOKWI','GENERATOR'}
+        # Direct Wokwi readings are observational and remain ingestible while the
+        # applied plan is stale. Confirmed sensor events still enter the workflow;
+        # this flag only permits that event to be appended to a stale reference.
+        sensor_stop_chain=allow_sensor_stop_chain and sensor_chain
+        policy=assess(payload,factory,Plan.model_validate(current.plan) if current else None,config,
+                      reference_stale=stale and not sensor_chain)
+        if sensor_stop_chain and sensor_chain and policy['status'] in {'READY','REVIEW_REQUIRED','NO_IMPACT'}:
+            policy['sensor_stop_chain']=True
+        return policy
 
     def ingest(self, request: IngestRequest) -> dict:
         self.flow.repo.lock()
         factory = self.flow.repo.load()
+        readings = [with_acceleration_amplitude(reading) for reading in request.readings]
         if request.expected_revision is not None and factory.revision != request.expected_revision:
             raise ConflictError('Etat de production modifie : mesure du replay refusee')
         if request.expected_plan_id is not None:
@@ -37,23 +47,27 @@ class TelemetryService:
                 raise ConflictError('Planning applique modifie ou obsolete : mesure du replay refusee')
         origin = datetime.fromisoformat(factory.origin)
         ids = set()
-        for reading in request.readings:
+        for reading in readings:
             if reading.id in ids:
                 raise ValueError('Identifiant de mesure duplique dans le lot')
             ids.add(reading.id)
             if reading.machine_id not in {m.id for m in factory.machines}:
                 raise ValueError('Mesure pour une machine inconnue')
             expected = origin+timedelta(minutes=reading.time)
-            if reading.time>factory.horizon or abs((reading.timestamp-expected).total_seconds())>.001:
+            if reading.source in {'WOKWI','GENERATOR'}:
+                if reading.time!=factory.now:
+                    raise ValueError('Une mesure Wokwi doit référencer l’instant courant du planning')
+            elif reading.time>factory.horizon or abs((reading.timestamp-expected).total_seconds())>.001:
                 raise ValueError('Horodatage incoherent : timestamp doit correspondre a origine + time minutes')
         created,duplicates,alerts = 0,0,[]
         config = request.config.model_dump(mode='json')
-        for reading in sorted(request.readings,key=lambda r:(r.timestamp,r.machine_id,r.source)):
+        for reading in sorted(readings,key=lambda r:(r.timestamp,r.machine_id,r.source)):
             payload = reading.model_dump(mode='json')
             existing = self.session.get(SensorReadingRow,reading.id)
             if existing:
                 # Compare parsed timestamps rather than timezone spelling in JSON.
-                if Reading.model_validate(existing.payload)!=reading:
+                if (Reading.model_validate(existing.payload).model_dump(mode='json') != reading.model_dump(mode='json') or
+                        existing.fault_label != reading.fault_label or existing.fault_id != reading.fault_id):
                     raise ConflictError('Identifiant de mesure deja utilise avec un contenu different')
                 duplicates += 1
                 continue
@@ -63,9 +77,13 @@ class TelemetryService:
                 raise ConflictError('Configuration du flux EWMA differente. Conserver les parametres du flux existant.')
             if state and reading.timestamp<=state.last_timestamp:
                 raise ConflictError('Mesures hors ordre ou horodatage deja utilise ; ingestion chronologique requise par flux')
-            result = evaluate(reading,request.config,state.state if state else None)
+            previous_state = state.state if state else None
+            result = evaluate(reading,request.config,previous_state)
+            if reading.source in {'WOKWI', 'GENERATOR'}:
+                result = self._evaluate_wokwi(reading, request.config, previous_state, result)
             row = SensorReadingRow(id=reading.id,machine_id=reading.machine_id,source=reading.source,
-                observed_at=reading.timestamp,planning_time=reading.time,payload=payload,analysis=result.analysis)
+                observed_at=reading.timestamp,planning_time=reading.time,payload=payload,analysis=result.analysis,
+                fault_label=reading.fault_label,fault_id=reading.fault_id)
             self.session.add(row)
             self.session.flush()
             if state is None:
@@ -75,18 +93,140 @@ class TelemetryService:
             else:
                 state.last_reading_id,state.last_timestamp,state.state = reading.id,reading.timestamp,result.state
             for observation in result.alerts:
-                policy = self._policy(observation,request.config)
+                policy = self._policy(observation,request.config,
+                                      allow_sensor_stop_chain=request.policy_mode=='AUTO_STOP')
                 alert = AlertRow(reading_id=reading.id,dedup_key=f'{reading.id}:{observation["type"]}',
                                  payload={**observation,'monitor_config':config},policy=policy)
                 self.session.add(alert)
                 self.session.flush()
-                if request.policy_mode=='AUTO_STOP' and policy['automatic_allowed']:
-                    self._create_event(alert,policy)
+                if reading.source in {'WOKWI','GENERATOR'} and observation.get('metric'):
+                    detector_state=self.session.get(DetectorStateRow,reading.machine_id+':'+reading.source)
+                    updated_state=dict(detector_state.state)
+                    faults=dict(updated_state.get('wokwi_faults',{}))
+                    episode_key=observation.get('episode_key',observation['metric'])
+                    episode=dict(faults[episode_key]); episode['alert_id']=alert.id
+                    faults[episode_key]=episode
+                    detector_state.state={**updated_state,'wokwi_faults':faults}
+                eligible_sensor_event = reading.source in {'WOKWI','GENERATOR'} and policy['status'] in {'READY','REVIEW_REQUIRED','NO_IMPACT'}
+                if (request.policy_mode=='AUTO_STOP' and policy['automatic_allowed']) or eligible_sensor_event:
+                    self._create_event(alert,policy,automatic=True)
                 alerts.append(alert)
             created += 1
             self.session.flush()
         return dict(created=created,duplicates=duplicates,alerts=[alert_dict(a) for a in alerts],
                     policy_mode=request.policy_mode,applied_plan_changed=False)
+
+    def _evaluate_wokwi(self, reading, config, previous, ewma_result):
+        """Trois confirmations par métrique ; l'alerte reste ouverte jusqu'au retour confirmé."""
+        from dataclasses import replace
+        from app.services.wokwi import load_wokwi_config
+        rules = load_wokwi_config()['thresholds']
+        state = dict(ewma_result.state)
+        faults = dict(state.get('wokwi_faults', {}))
+        measurements = {
+            'temperature': (reading.temperature_c, rules['temperature_high_c'],
+                            reading.temperature_c >= rules['temperature_high_c'],
+                            reading.temperature_c < rules['temperature_clear_c'], 'HIGH'),
+            'vibration': (reading.vibration_mm_s or 0.0, rules['vibration_high_mm_s'],
+                          (reading.vibration_mm_s or 0.0) > rules['vibration_high_mm_s'],
+                          (reading.vibration_mm_s or 0.0) < rules['vibration_clear_mm_s'], 'HIGH'),
+            'running': (1.0 if reading.running else 0.0, 1.0, reading.running is False,
+                        reading.running is True, 'CRITICAL'),
+        }
+        rising = ewma_result.analysis['confirmed'] and reading.temperature_c > config.target_temperature
+        if rising:
+            val, threshold, high, clear, severity = measurements['temperature']
+            measurements['temperature'] = (val, threshold, True, clear, severity)
+        observations = []
+        for metric, (value, threshold, high, clear, severity) in measurements.items():
+            episode = dict(faults.get(metric, {}))
+            episode['high_count'] = episode.get('high_count', 0) + 1 if high else 0
+            episode['clear_count'] = episode.get('clear_count', 0) + 1 if clear else 0
+            if high and episode['high_count'] >= rules['confirm_samples'] and not episode.get('active'):
+                kind = {'temperature':'SENSOR_TEMPERATURE','vibration':'SENSOR_VIBRATION','running':'SENSOR_STOP'}[metric]
+                observations.append(dict(type=kind,resource_id=reading.machine_id,time=reading.time,
+                    date=reading.timestamp.isoformat(),severity=severity,source=reading.source,reading_id=reading.id,
+                    metric=metric,value=value,threshold=threshold,detector='EWMA+RULES',active=True,
+                    description=f"{metric.capitalize()} anormale sur {reading.machine_id} : {value:g} (seuil {threshold:g}).",
+                    recommended_action='Examiner l’événement, générer un planning puis le faire valider.',
+                    evidence={'consecutive_samples':episode['high_count'],'temperature_c':reading.temperature_c,
+                              'vibration_mm_s':reading.vibration_mm_s,'cycle_time_s':reading.cycle_time_s,
+                              'running':reading.running,'ewma':ewma_result.analysis['ewma']}))
+                episode.update(active=True,high_count=0)
+            elif episode.get('active') and episode['clear_count'] >= rules['clear_samples']:
+                alert_id = episode.get('alert_id')
+                alert_row = self.session.get(AlertRow, alert_id) if alert_id else None
+                if alert_row:
+                    alert_row.payload = {**alert_row.payload,'active':False,
+                        'closed_at':reading.timestamp.isoformat(),'close_reason':'Retour à la normale confirmé'}
+                episode.update(active=False,clear_count=0,alert_id=None)
+            faults[metric] = episode
+        # New metric episodes are independent, use two-sample confirmation,
+        # and leave their counters untouched when a value is absent/ineligible.
+        new_rules = rules
+        new_metrics = [
+            dict(key='current_high', metric='current', value=reading.current_a,
+                 threshold=new_rules['current_high_a'], high=lambda v: v > new_rules['current_high_a'],
+                 clear=lambda v: v <= new_rules['current_high_a'], kind='SENSOR_CURRENT_HIGH',
+                 anomaly='HIGH', operator='>', unit='A', severity='HIGH', eligible=True),
+            dict(key='current_low', metric='current', value=reading.current_a,
+                 threshold=new_rules['current_low_a'], high=lambda v: v < new_rules['current_low_a'],
+                 clear=lambda v: v >= new_rules['current_low_a'], kind='SENSOR_CURRENT_LOW',
+                 anomaly='LOW', operator='<', unit='A', severity='HIGH', eligible=reading.running is True),
+            dict(key='accel_amplitude', metric='accel_amplitude', value=reading.accel_amplitude,
+                 threshold=new_rules['accel_amplitude_high_m_s2'],
+                 high=lambda v: v > new_rules['accel_amplitude_high_m_s2'],
+                 clear=lambda v: v <= new_rules['accel_amplitude_high_m_s2'], kind='SENSOR_ACCELERATION',
+                 anomaly='HIGH', operator='>', unit='m/s²', severity='HIGH', eligible=True),
+            dict(key='production_low', metric='pieces_per_min', value=reading.pieces_per_min,
+                 threshold=new_rules['production_low_pieces_per_min'],
+                 high=lambda v: v < new_rules['production_low_pieces_per_min'],
+                 clear=lambda v: v >= new_rules['production_low_pieces_per_min'], kind='SENSOR_LOW_PRODUCTION',
+                 anomaly='LOW', operator='<', unit='pièces/min', severity='MEDIUM', eligible=reading.running is True),
+        ]
+        metric_ewma = dict(state.get('metric_ewma', {}))
+        new_ewma_values = {}
+        for item in new_metrics:
+            value = item['value']
+            if value is None:
+                continue
+            smoothed = config.alpha * value + (1 - config.alpha) * metric_ewma.get(item['key'], value)
+            metric_ewma[item['key']] = smoothed
+            new_ewma_values[item['key']] = smoothed
+            if not item['eligible']:
+                continue
+            episode = dict(faults.get(item['key'], {}))
+            high, clear = bool(item['high'](value)), bool(item['clear'](value))
+            episode['high_count'] = episode.get('high_count', 0) + 1 if high else 0
+            episode['clear_count'] = episode.get('clear_count', 0) + 1 if clear else 0
+            if high and episode['high_count'] >= new_rules['metric_confirm_samples'] and not episode.get('active'):
+                observations.append(dict(type=item['kind'], resource_id=reading.machine_id, time=reading.time,
+                    date=reading.timestamp.isoformat(), severity=item['severity'], source=reading.source,
+                    reading_id=reading.id, metric=item['metric'], episode_key=item['key'],
+                    anomaly=item['anomaly'], value=value, threshold=item['threshold'],
+                    threshold_operator=item['operator'], unit=item['unit'], detector='EWMA+RULES', active=True,
+                    description=(f"{item['metric']} {item['anomaly'].lower()} sur {reading.machine_id} : "
+                                 f"{value:g} {item['unit']} ({item['operator']} {item['threshold']:g})."),
+                    recommended_action='Examiner l’alerte puis générer et valider humainement un nouveau planning.',
+                    evidence={'consecutive_samples':episode['high_count'],'temperature_c':reading.temperature_c,
+                              'vibration_mm_s':reading.vibration_mm_s,'cycle_time_s':reading.cycle_time_s,
+                              'accel_x':reading.acceleration_x_m_s2,'accel_y':reading.acceleration_y_m_s2,
+                              'accel_z':reading.acceleration_z_m_s2,'accel_amplitude':reading.accel_amplitude,
+                              'current_a':reading.current_a,'pieces_per_min':reading.pieces_per_min,
+                              'running':reading.running,'ewma':smoothed}))
+                episode.update(active=True, high_count=0)
+            elif episode.get('active') and episode['clear_count'] >= new_rules['metric_clear_samples']:
+                alert_id = episode.get('alert_id')
+                alert_row = self.session.get(AlertRow, alert_id) if alert_id else None
+                if alert_row:
+                    alert_row.payload = {**alert_row.payload,'active':False,
+                        'closed_at':reading.timestamp.isoformat(),'close_reason':'Retour à la normale confirmé'}
+                episode.update(active=False, clear_count=0, alert_id=None)
+            faults[item['key']] = episode
+        state['metric_ewma'] = metric_ewma
+        state['wokwi_faults'] = faults
+        return replace(ewma_result,state=state,analysis={**ewma_result.analysis,'metric_ewma':new_ewma_values},
+                       alerts=observations)
 
     def simulate(self, request: SensorSimulation) -> dict:
         self.flow.repo.lock()
@@ -97,12 +237,15 @@ class TelemetryService:
         readings = generate_readings(factory,request,start)
         return self.ingest(IngestRequest(readings=readings,config=request.config,policy_mode=request.policy_mode))
 
-    def _create_event(self, alert: AlertRow, policy: dict) -> dict:
-        result = self.flow.receive_event(proposed_event(policy))
+    def _create_event(self, alert: AlertRow, policy: dict, *, automatic: bool = False) -> dict:
+        result = self.flow.receive_event(proposed_event(policy),
+                                         allow_sensor_stop_chain=automatic and policy.get('sensor_stop_chain',False))
         event = self.flow.repo.event(result['id'])
         event.analysis = {**event.analysis,'origin':'SENSOR_POLICY','alert_id':alert.id,
-                          'reading_id':alert.reading_id,'source':alert.payload['source'],
-                          'policy_reason':policy['reason'],'assumption':policy['assumption']}
+                          'reading_id':alert.reading_id,'source':alert.payload['source'],'automatic':automatic,
+                          'policy_reason':policy['reason'],'assumption':policy['assumption'],
+                          'metric':alert.payload.get('metric'),'value':alert.payload.get('value'),
+                          'threshold':alert.payload.get('threshold'),'severity':alert.payload.get('severity')}
         alert.event_id = result['id']
         alert.policy = {**policy,'status':'EVENT_CREATED','event_id':result['id'],
                         'requires_replanning':result['replanning_required']}
@@ -137,8 +280,37 @@ class TelemetryService:
 
     def status(self) -> dict:
         counts = self.session.execute(select(SensorReadingRow.source,func.count()).group_by(SensorReadingRow.source)).all()
+        local_midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        today_counts = self.session.execute(select(SensorReadingRow.source,func.count())
+            .where(SensorReadingRow.recorded_at >= local_midnight).group_by(SensorReadingRow.source)).all()
         states = list(self.session.scalars(select(DetectorStateRow).order_by(DetectorStateRow.id)))
-        return dict(hardware_connected=False,automatic_plan_application=False,
+        from app.services.wokwi import listener
+        latest_wokwi = {}
+        for row in self.session.scalars(select(SensorReadingRow).where(SensorReadingRow.source=='WOKWI')
+                                        .order_by(SensorReadingRow.recorded_at.desc())):
+            latest_wokwi.setdefault(row.machine_id, row)
+        now = datetime.now(timezone.utc)
+        machines = []
+        active_faults={s.machine_id:s.state.get('wokwi_faults',{}) for s in states if s.source=='WOKWI'}
+        from app.services.wokwi import load_wokwi_config
+        wokwi_config=load_wokwi_config()
+        stale_after=wokwi_config['stream']['stale_after_seconds']
+        for alias, machine_id in wokwi_config['machines'].items():
+            row = latest_wokwi.get(machine_id)
+            age = (now-row.recorded_at).total_seconds() if row else None
+            machines.append(dict(alias=alias,machine_id=machine_id,last_seen=row.recorded_at.isoformat() if row else None,
+                age_seconds=age,status='NO_DATA' if age is None or age>wokwi_config['stream']['stale_after_seconds'] else
+                    'DOWN' if active_faults.get(machine_id,{}).get('running',{}).get('active') else
+                    'ATTENTION' if any(v.get('active') for v in active_faults.get(machine_id,{}).values()) else 'NORMAL',
+                latest=row.payload if row else None))
+        return dict(hardware_connected=listener.connected,wokwi_connected=listener.connected,
+            wokwi_error=listener.last_error,wokwi_machines=machines,automatic_plan_application=False,
+            wokwi_stale_after_seconds=stale_after,
+            wokwi_confirmation_samples=wokwi_config['thresholds']['confirm_samples'],
+            wokwi_clear_samples=wokwi_config['thresholds']['clear_samples'],
             source_counts={source:count for source,count in counts},
+            source_counts_today={source:count for source,count in today_counts},
+            fallback_generator_enabled=wokwi_config.get('fallback',{}).get('fallback_generator',False),
+            fallback_generator_active=listener.health().get('fallback_active',False),
             streams=[dict(machine_id=s.machine_id,source=s.source,last_timestamp=s.last_timestamp.isoformat(),
                           config=s.config,samples=s.state.get('n',0),ewma=s.state.get('ewma')) for s in states])

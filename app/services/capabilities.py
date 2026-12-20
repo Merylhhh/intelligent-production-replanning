@@ -2,7 +2,7 @@
 from datetime import datetime,timezone
 from importlib.metadata import version,PackageNotFoundError
 
-SCHEMA_REVISION = '0002'
+SCHEMA_REVISION = '0003'
 _solver_check: dict = {'state':'NOT_CHECKED','reason':'Pas encore verifie dans ce processus backend.'}
 
 
@@ -20,10 +20,11 @@ def capabilities() -> dict:
     except PackageNotFoundError:
         installed = None
     return dict(hardware_connected=False,automatic_plan_application=False,
-        acquisition_sources=['SIMULATED','IMPORTED'],
+        acquisition_sources=['SIMULATED','IMPORTED','WOKWI'],
         cp_sat=dict(version=installed,**_solver_check),
         implemented=['PostgreSQL','FastAPI','Streamlit','EDD','ATC','CP-SAT','SimPy',
-                     'Simulation de mesures','Ingestion horodatee','EWMA','Politique de detection','Validation humaine'],
+                     'Simulation de mesures','Ingestion horodatee','Réception MQTT Wokwi','EWMA',
+                     'Politique de detection','Validation humaine'],
         future=['Capteurs physiques','OPC UA','Connecteurs ERP/MES','CUSUM','Isolation Forest',
                 'Gymnasium','Apprentissage par renforcement PPO/DQN'])
 

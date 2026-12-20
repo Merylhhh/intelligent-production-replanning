@@ -1,11 +1,27 @@
 """Preferences de session uniquement ; aucun secret ni modele serveur n'est modifie."""
 import streamlit as st
 from dashboard.components.client import api
-from dashboard.components.design import page_header,panel
+from dashboard.components.design import page_header,panel,workflow_next,metric_card
 
 
 def settings() -> None:
-    page_header('Paramètres','Préférences de travail pour votre session et informations de connexion.')
+    health = api('GET', '/health')
+    capabilities = api('GET', '/capabilities')
+    check = page_header('Param\u00e8tres', 'Pr\u00e9f\u00e9rences de session et \u00e9tat de connexion.',
+                        action_label='V\u00e9rifier la connexion', action_icon=':material/health_and_safety:',
+                        action_key='check-backend')
+    if check:
+        health = api('GET', '/health')
+    solver = capabilities['cp_sat']
+    summary = [('M\u00e9thode', st.session_state.get('pref_method', 'EDD'), '\u2699', 'Pr\u00e9f\u00e9rence de session'),
+               ('Budget', f"{st.session_state.get('pref_seconds', 10):g} s", '\u25f7', 'Temps maximal de calcul'),
+               ('Backend', 'Connect\u00e9' if health.get('status') == 'ok' else 'Indisponible', '\u2713', health.get('database', '')),
+               ('CP-SAT', solver.get('state', 'UNKNOWN'), '\u25c8', solver.get('version') or 'Diagnostic disponible')]
+    columns = st.columns(4)
+    for col, args in zip(columns, summary):
+        with col:
+            metric_card(*args)
+
     with panel():
         st.subheader('Préférences de planification')
         st.caption('Ces valeurs préremplissent les formulaires. Elles ne modifient pas la configuration serveur ou les plannings existants.')
@@ -29,14 +45,14 @@ def settings() -> None:
             st.success('Préférences enregistrées pour cette session.')
     with panel():
         st.subheader('Connexion et environnement')
-        health = api('GET','/health')
+        health = health
         st.success('Backend accessible · '+health.get('database','PostgreSQL'))
         st.caption('L’interface communique avec le backend local par HTTP. Aucun mot de passe de base de données n’est affiché.')
         st.caption('Les connexions et identifiants restent gérés dans votre fichier .env local.')
     with st.expander('Périmètre des fonctionnalités'):
         st.write('Thème clair, navigation, préférences de session, filtres et visualisations sont disponibles dans cette version.')
         st.write('L’édition des ordres existants et la gestion de maintenance attendent des endpoints dédiés. Aucun état de maintenance n’est simulé dans l’interface.')
-        capabilities = api('GET','/capabilities')
+        capabilities = capabilities
         st.write('Implémenté : '+', '.join(capabilities['implemented']))
         st.write('Futur : '+', '.join(capabilities['future']))
         solver = capabilities['cp_sat']
@@ -47,3 +63,4 @@ def settings() -> None:
                 st.success('CP-SAT exécuté et solution contrôlée : '+result['last_status'])
             else:
                 st.error(result.get('reason','Aucune solution exploitable au test.'))
+    workflow_next('Paramètres')

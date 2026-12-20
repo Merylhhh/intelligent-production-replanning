@@ -2,7 +2,7 @@
 import pandas as pd
 import streamlit as st
 from dashboard.components.client import api
-from dashboard.components.design import page_header,panel,label,badge,empty_state,flash
+from dashboard.components.design import page_header,panel,label,badge,empty_state,flash,workflow_next,metric_card
 from dashboard.components.presentation import event_rows
 from dashboard.components.telemetry import alert_policy
 
@@ -42,14 +42,26 @@ def event_form(twin: dict) -> None:
 
 
 def monitoring() -> None:
-    page_header('Surveillance et événements','Détectez les situations à risque et préparez une réponse adaptée aux perturbations.')
+    analyze = page_header('Surveillance et événements', 'Alertes, seuils et perturbations à traiter.',
+                            action_label='Analyser la surveillance', action_icon=':material/monitor_heart:',
+                            action_key='header-run-monitoring')
     twin = api('GET','/twin')
     alerts = api('GET','/alerts')
     events = api('GET','/events')
-    a,b,c = st.columns(3)
-    a.metric('Alertes enregistrées',len(alerts))
-    b.metric('Événements à traiter',sum(e['status']=='ANALYZED' for e in events))
-    c.metric('Machines en panne',sum(m['state']=='DOWN' for m in twin['machines']))
+    if analyze:
+        result = api('POST', '/monitoring/run', json=dict(
+            long_stop=st.session_state.get('pref_long_stop', 60),
+            deadline_margin=st.session_state.get('pref_margin', 30)))
+        flash(f"{len(result)} alerte(s) ajout\u00e9e(s) apr\u00e8s analyse.")
+        st.rerun()
+    summary = [('Alertes', len(alerts), '\u0021', 'Surveillance enregistr\u00e9e'),
+               ('\u00c9v\u00e9nements \u00e0 traiter', sum(e['status'] == 'ANALYZED' for e in events), '\u25c8', 'Statut analys\u00e9'),
+               ('Machines en panne', sum(m['state'] == 'DOWN' for m in twin['machines']), '\u00d7', '\u00c9tat du jumeau'),
+               ('\u00c9v\u00e9nements totaux', len(events), '\u25a4', 'Journal industriel')]
+    columns = st.columns(4)
+    for col, args in zip(columns, summary):
+        with col:
+            metric_card(*args)
     tabs = st.tabs(['Alertes et surveillance','Déclarer un événement','Journal des événements'])
     with tabs[0]:
         with st.expander('Règles et seuils de surveillance',expanded=not alerts):
@@ -93,3 +105,4 @@ def monitoring() -> None:
             st.dataframe(pd.DataFrame(rows),width='stretch',hide_index=True)
         else:
             empty_state('Aucun événement enregistré.')
+    workflow_next('Surveillance et événements')

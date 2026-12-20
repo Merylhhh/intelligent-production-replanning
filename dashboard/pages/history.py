@@ -2,14 +2,26 @@
 import pandas as pd
 import streamlit as st
 from dashboard.components.client import api,download
-from dashboard.components.design import page_header,panel,label,empty_state
+from dashboard.components.design import page_header,panel,label,empty_state,workflow_next,metric_card
 from dashboard.components.presentation import version_name,event_rows,filter_rows
 
 
 def history_exports() -> None:
-    page_header('Historique','Retrouvez les versions, les décisions et les événements qui ont façonné la production.')
+    refresh = page_header('Historique', 'Versions, d\u00e9cisions et \u00e9v\u00e9nements de production.',
+                          action_label='Actualiser', action_icon=':material/refresh:', action_key='refresh-history')
     history = api('GET','/schedules/history')
     decisions = api('GET','/validations')
+    events = api('GET', '/events')
+    if refresh:
+        st.rerun()
+    summary = [('Versions', len(history), '\u25a4', 'Calculs enregistr\u00e9s'),
+               ('\u00c0 examiner', sum(v['state'] == 'PROPOSED' for v in history), '\u25c8', 'Propositions ouvertes'),
+               ('D\u00e9cisions', len(decisions), '\u2713', 'Acceptations et rejets'),
+               ('\u00c9v\u00e9nements', len(events), '\u2197', 'Journal industriel')]
+    columns = st.columns(4)
+    for col, args in zip(columns, summary):
+        with col:
+            metric_card(*args)
     tabs = st.tabs(['Versions des plannings','Décisions','Événements et machines','Exports CSV'])
     with tabs[0]:
         a,b = st.columns([3,1])
@@ -32,7 +44,7 @@ def history_exports() -> None:
             empty_state('Aucune décision enregistrée.')
     with tabs[2]:
         st.subheader('Événements industriels')
-        st.dataframe(pd.DataFrame(event_rows(api('GET','/events'))),width='stretch',hide_index=True)
+        st.dataframe(pd.DataFrame(event_rows(events)),width='stretch',hide_index=True)
         st.subheader('Historique des machines')
         rows = api('GET','/machine-history')
         st.dataframe(pd.DataFrame([{'Machine':r['machine_id'],'Événement':r['event_id'],
@@ -51,3 +63,4 @@ def history_exports() -> None:
                     content = download(f"/exports/{selected['id']}/{kind}")
                     if content is not None:
                         st.download_button(title,content,file_name=f"{kind}-{selected['id'][:8]}.csv",mime='text/csv',width='stretch')
+    workflow_next('Historique')

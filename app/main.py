@@ -1,4 +1,5 @@
 """Point d'entree FastAPI ; aucun acces reseau ni creation de schema a l'import."""
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
@@ -6,10 +7,33 @@ from app.api.routes.production import router
 from app.api.routes.telemetry import router as telemetry_router
 from app.services.workflow import ConflictError
 
-app = FastAPI(title="Replanification industrielle",version="0.2.0",
+@asynccontextmanager
+async def lifespan(app):
+    from app.services.wokwi import listener
+    from app.services.sensor_generator import fallback_manager
+    try:
+        listener.start()
+    except Exception:
+        # A temporarily unavailable public MQTT broker must not prevent local API startup.
+        import logging
+        logging.getLogger("uvicorn.error").exception("[WOKWI] Impossible de démarrer l'écoute MQTT")
+    fallback_manager.start()
+    yield
+    fallback_manager.stop()
+    listener.stop()
+
+
+app = FastAPI(title="Replanification industrielle",version="0.2.0",lifespan=lifespan,
               description="MVP synthetique PostgreSQL ; propositions soumises a validation humaine.")
 app.include_router(router,prefix="/api")
 app.include_router(telemetry_router,prefix="/api")
+
+
+@app.get("/health/mqtt")
+def mqtt_health():
+    """Expose the MQTT listener health at the requested root-level path too."""
+    from app.services.wokwi import listener
+    return listener.health()
 
 
 @app.exception_handler(ConflictError)
