@@ -116,6 +116,17 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
                 st.dataframe(pd.DataFrame(changes),width='stretch',hide_index=True)
             else:
                 st.caption('Aucune différence d’affectation ou d’horaire entre ces versions.')
+    rl = selected.get('configuration', {}).get('rl')
+    if rl:
+        with st.expander('RL expérimental · observation après calcul'):
+            st.caption('Le choix du planificateur reste prioritaire. Sur les journées de test, CP-SAT a obtenu le meilleur score moyen.')
+            st.write(f"Calcul demandé avec **{rl['selected_method']}**. Choix simulé de l’agent · **{rl['method'] or 'aucun'}**.")
+            st.write(rl['reason'])
+            if rl.get('scores'):
+                st.caption(f"Décision {rl['stage']} · {rl['support']} observations par méthode · {rl['version']}")
+                st.dataframe([{'Méthode': name, 'Score Q estimé': round(value, 2)}
+                              for name, value in rl['scores'].items()], hide_index=True, width='stretch')
+                st.caption('Un score plus élevé est préférable. Ces estimations proviennent de journées synthétiques.')
     with st.expander('Explications du calcul et configuration'):
         for text in selected['plan'].get('explanation',[]):
             st.write(text)
