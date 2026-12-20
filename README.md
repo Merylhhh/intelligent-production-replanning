@@ -25,7 +25,8 @@ Pour vérifier une panne avant de modifier le jumeau, ouvrir **Sources et capteu
 → **Alertes et politique** → **Examiner l’arrêt**. Le [guide de décision](docs/SENSOR-PIPELINE.md#examiner-un-arrêt)
 explique comment vérifier la reprise, ajuster la durée et comparer EDD et ATC.
 
-Les sélecteurs RL tabulaire et [Double DQN](docs/DQN.md) comparent EDD, ATC et CP-SAT en mode observation.
+Les sélecteurs RL tabulaire, [Double DQN](docs/DQN.md) et [PPO](docs/PPO.md) comparent EDD, ATC et CP-SAT en mode observation.
+Voir le [rapport comparatif sur 500 journées](output/pdf/benchmark-ppo-replanification.pdf).
 Dans **Replanification intelligente**, calculer une proposition puis ouvrir
 **RL expérimental**. Voir [les résultats et le guide de reproduction](docs/RL.md).
 
