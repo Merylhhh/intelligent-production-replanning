@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from dashboard.components.client import api
-from dashboard.components.design import page_header,panel,empty_state,flash,COLORS,workflow_next,metric_card,workflow_switch
+from dashboard.components.design import page_header,panel,empty_state,flash,COLORS,MACHINE_COLORS,workflow_next,metric_card,workflow_switch
 from dashboard.components.charts import style_figure
 from dashboard.components.telemetry import alert_policy,source_summary
 
@@ -22,8 +22,7 @@ CURRENT_HIGH = WOKWI_CONFIG['thresholds']['current_high_a']
 CURRENT_LOW = WOKWI_CONFIG['thresholds']['current_low_a']
 ACCELERATION_LIMIT = WOKWI_CONFIG['thresholds']['accel_amplitude_high_m_s2']
 PRODUCTION_LOW = WOKWI_CONFIG['thresholds']['production_low_pieces_per_min']
-SOURCE_COLORS = {'SIMULATED':COLORS['blue'],'IMPORTED':COLORS['green'],
-                 'WOKWI':COLORS['teal'],'GENERATOR':COLORS['purple']}
+SOURCE_LINES = {'SIMULATED':'dash', 'IMPORTED':'dot', 'WOKWI':'solid', 'GENERATOR':'dashdot'}
 
 
 def _observed_at(reading: dict) -> datetime:
@@ -115,41 +114,56 @@ def wokwi_overview(twin: dict, status: dict, readings: list[dict]) -> None:
         st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
 
 
-def _plot_metric(title: str, field: str, unit: str, rows: list[dict], machine_ids: list[str],
-                 thresholds: list[tuple[float, str, str, object]] | tuple = (), *, key: str,
-                 ewma_key: str | None = None) -> None:
-    st.subheader(title)
+METRICS = {
+    'Température': ('temperature_c', '°C', TEMP_LIMIT, None),
+    'Vibration': ('vibration_mm_s', 'mm/s', VIBRATION_LIMIT, None),
+    'Accélération dynamique': ('accel_amplitude', 'm/s²', ACCELERATION_LIMIT, None),
+    'Courant électrique': ('current_a', 'A', CURRENT_HIGH, CURRENT_LOW),
+    'Temps de cycle': ('cycle_time_s', 's', None, None),
+    'Production': ('pieces_per_min', 'pièces/min', None, PRODUCTION_LOW),
+}
+
+
+def _plot_metric(rows, machine_ids):
+    metric = st.selectbox('Indicateur', list(METRICS), key='sensor-metric')
+    field, unit, high, low = METRICS[metric]
+    ewma_key = {'current_a':'current_high', 'pieces_per_min':'production_low',
+                'accel_amplitude':'accel_amplitude'}.get(field)
     figure = go.Figure()
-    for machine_id in machine_ids:
-        for source, color in SOURCE_COLORS.items():
-            series = sorted((r for r in rows if r.get('machine_id') == machine_id and r.get('source') == source),
-                            key=_observed_at)
-            if not series:
+    for index, machine in enumerate(machine_ids):
+        color = MACHINE_COLORS[index % len(MACHINE_COLORS)]
+        for source, dash in SOURCE_LINES.items():
+            series = [r for r in reversed(rows) if r['machine_id']==machine and r['source']==source]
+            values = [r.get(field) for r in series]
+            if not any(v is not None for v in values):
                 continue
-            values = [item.get(field) for item in series]
-            marker_colors = []
-            for item, value in zip(series, values):
-                abnormal = False
-                if value is not None:
-                    for threshold, _label, operator, condition in thresholds:
-                        if condition(item, value, threshold):
-                            abnormal = True
-                marker_colors.append(COLORS['red'] if abnormal else color)
-            figure.add_trace(go.Scatter(x=[item['timestamp'] for item in series], y=values,
-                name=f"{machine_id} · {source}", mode='lines+markers', connectgaps=False,
-                line_color=color, marker=dict(color=marker_colors, size=7)))
-            if ewma_key:
-                ewma_values=[(item.get('analysis') or {}).get('metric_ewma',{}).get(ewma_key) for item in series]
-                if any(value is not None for value in ewma_values):
-                    figure.add_trace(go.Scatter(x=[item['timestamp'] for item in series], y=ewma_values,
-                        name=f"{machine_id} · {source} EWMA", mode='lines', connectgaps=False,
-                        line=dict(color=COLORS['orange'], width=2, dash='dot')))
-    for threshold, label, _operator, _condition in thresholds:
-        figure.add_hline(y=threshold, line_dash='dash', line_color=COLORS['red'],
-                         annotation_text=label, annotation_position='top left')
-    figure.update_yaxes(title=unit)
-    figure.update_xaxes(title='Heure')
-    st.plotly_chart(style_figure(figure, 270), width='stretch', key=key)
+            markers, averages = [], []
+            for row, value in zip(series, values):
+                above = high is not None and value is not None and (
+                    value >= high if field == 'temperature_c' else value > high)
+                below = low is not None and row.get('running') and value is not None and value < low
+                markers.append(COLORS['red'] if above or below else color)
+                analysis = row.get('analysis') or {}
+                averages.append(analysis.get('ewma') if field=='temperature_c'
+                                else (analysis.get('metric_ewma') or {}).get(ewma_key))
+            times = [_observed_at(r).astimezone().replace(tzinfo=None) for r in series]
+            name = f'{machine} · {source}'
+            figure.add_trace(go.Scatter(x=times, y=values, name=name, mode='lines+markers',
+                line=dict(color=color, dash=dash), marker=dict(color=markers, size=6)))
+            if any(v is not None for v in averages):
+                figure.add_trace(go.Scatter(x=times, y=averages, name=name+' EWMA', mode='lines',
+                    line=dict(color=color, width=1, dash='dot'), visible='legendonly'))
+    if not figure.data:
+        st.info('Aucune valeur pour cet indicateur. Changez d’indicateur ou de filtre.')
+        return
+    for limit in (high, low):
+        if limit is not None:
+            figure.add_hline(y=limit, line_dash='dash', line_color=COLORS['red'],
+                             annotation_text=f'Seuil {limit:g} {unit}', annotation_position='top left')
+    figure.update_yaxes(title=f'{metric} ({unit})')
+    st.plotly_chart(style_figure(figure, 380), width='stretch', key='sensor-'+field)
+    if any(t.visible == 'legendonly' for t in figure.data):
+        st.caption('Cliquez sur une série EWMA dans la légende pour afficher sa moyenne mobile pondérée.')
 
 
 @st.fragment(run_every=f'{UI_REFRESH_SECONDS:g}s')
@@ -323,46 +337,9 @@ def sensors() -> None:
                     else:
                         st.markdown('⚪ Pas de mesure')
                         st.caption('Aucune mesure dans cette fenêtre')
-            with panel():
-                st.subheader('Température et détection EWMA')
-                figure = go.Figure()
-                source_colors=SOURCE_COLORS
-                for machine_id in [m['id'] for m in twin['machines']]:
-                    for source,color in source_colors.items():
-                        rows = sorted((r for r in filtered if r['source']==source and r['machine_id']==machine_id),
-                                      key=lambda r:r['timestamp'])
-                        if not rows:
-                            continue
-                        title = {'SIMULATED':'Simulées','IMPORTED':'Importées','WOKWI':'Wokwi',
-                                 'GENERATOR':'Générateur'}[source]
-                        times = [r['timestamp'] for r in rows]
-                        marker_colors=[COLORS['red'] if r['temperature_c'] >= TEMP_LIMIT else color for r in rows]
-                        figure.add_trace(go.Scatter(x=times,y=[r['temperature_c'] for r in rows],name=f'{machine_id} · {title}',mode='lines+markers',line_color=color,marker=dict(color=marker_colors,size=7)))
-                        figure.add_trace(go.Scatter(x=times,y=[(r.get('analysis') or {}).get('ewma') for r in rows],name=f'{machine_id} · {title} EWMA',line=dict(color=COLORS['orange'],width=2),showlegend=False,connectgaps=False))
-                if filtered:
-                    x=[r['timestamp'] for r in filtered]
-                    figure.add_trace(go.Scatter(x=x,y=[TEMP_LIMIT]*len(x),name=f'Seuil thermique {TEMP_LIMIT:g} °C',line=dict(color=COLORS['red'],dash='dash',width=1)))
-                figure.update_yaxes(title='Température (°C)')
-                st.plotly_chart(style_figure(figure,350),width='stretch',key='sensor-ewma')
-                st.caption('EWMAₜ = λ × mesureₜ + (1 − λ) × EWMAₜ₋₁. Une alerte statistique signale une dérive, pas une panne certaine.')
-                machine_ids=[m['id'] for m in twin['machines']]
-                high = lambda item, value, threshold: value > threshold
-                low_running = lambda item, value, threshold: value < threshold and item.get('running') is True
-                _plot_metric('Vibration', 'vibration_mm_s', 'Vibration (mm/s)', filtered, machine_ids,
-                    [(VIBRATION_LIMIT, f'Seuil {VIBRATION_LIMIT:g} mm/s', '>', high)], key='wokwi-vibration')
-                _plot_metric('Accélération dynamique', 'accel_amplitude', 'Accélération dynamique (m/s²)',
-                    filtered, machine_ids,
-                    [(ACCELERATION_LIMIT, f'Seuil {ACCELERATION_LIMIT:g} m/s²', '>', high)],
-                    key='wokwi-acceleration', ewma_key='accel_amplitude')
-                _plot_metric('Courant électrique', 'current_a', 'Courant (A)', filtered, machine_ids,
-                    [(CURRENT_HIGH, f'Courant haut {CURRENT_HIGH:g} A', '>', high),
-                     (CURRENT_LOW, f'Courant bas {CURRENT_LOW:g} A', '<', low_running)],
-                    key='wokwi-current', ewma_key='current_high')
-                _plot_metric('Temps de cycle', 'cycle_time_s', 'Cycle (s)', filtered, machine_ids,
-                             key='wokwi-cycle')
-                _plot_metric('Production', 'pieces_per_min', 'Production (pièces/min)', filtered, machine_ids,
-                    [(PRODUCTION_LOW, f'Production basse {PRODUCTION_LOW:g} pièce/min', '<', low_running)],
-                    key='wokwi-production', ewma_key='production_low')
+            if filtered:
+                with panel():
+                    _plot_metric(filtered, machine_options[1:])
             st.caption('Les champs vides indiquent une mesure non fournie ; ils ne représentent ni zéro ni un arrêt.')
             st.subheader('Mesures récentes')
             page_size = 50
