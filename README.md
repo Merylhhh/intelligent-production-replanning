@@ -25,8 +25,9 @@ Pour vérifier une panne avant de modifier le jumeau, ouvrir **Sources et capteu
 → **Alertes et politique** → **Examiner l’arrêt**. Le [guide de décision](docs/SENSOR-PIPELINE.md#examiner-un-arrêt)
 explique comment vérifier la reprise, ajuster la durée et comparer EDD et ATC.
 
-Pour tester hors ligne un agent qui choisit entre EDD, ATC et CP-SAT,
-consulter [l'expérience RL et le plan d'intégration](docs/RL.md).
+Le sélecteur RL entraîné compare EDD, ATC et CP-SAT en mode observation.
+Dans **Replanification intelligente**, calculer une proposition puis ouvrir
+**RL expérimental**. Voir [les résultats et le guide de reproduction](docs/RL.md).
 
 Pour connecter un capteur de température simulé en ligne, consulter
 [Wokwi et le connecteur MQTT](docs/WOKWI-MQTT.md).
@@ -346,4 +347,4 @@ base a conserver : les migrations inverses peuvent supprimer les donnees du sche
 - EDD/ATC ne garantissent pas une amelioration ; un echec heuristique est UNKNOWN.
 - Seul CP-SAT OPTIMAL certifie l'optimalite du modele et de ses poids.
 - EWMA est implémenté avec une référence configurable non calibrée sur une usine réelle.
-- L'intégration du RL dans l'application, Gymnasium, CUSUM, Isolation Forest, capteurs physiques, OPC UA et MES/ERP restent futurs.
+- Le sélecteur RL reste en observation. Gymnasium, CUSUM, Isolation Forest, capteurs physiques, OPC UA et MES/ERP restent futurs.

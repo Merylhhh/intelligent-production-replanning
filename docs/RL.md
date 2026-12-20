@@ -4,7 +4,88 @@
 
 L'agent choisit **EDD, ATC ou CP-SAT**. Les solveurs construisent le planning. Le validateur contrôle les contraintes. Le planificateur accepte ou rejette la proposition. Cette séparation reprend les phases 4 à 7 du schéma du projet.
 
-## 1. Essai disponible aujourd'hui
+## Sélecteur intégré en observation
+
+Le modèle `app/rl/policy.json` est lu avant le calcul d’une proposition liée à un événement.
+Le choix manuel reste celui du solveur exécuté. L’API conserve les deux choix, la version,
+la révision, le plan parent et les scores dans `configuration.rl`. Dans **Replanification
+intelligente**, ouvrir **RL expérimental** après calcul. Pour un diagnostic en lecture seule,
+utiliser `GET /api/events/{event_id}/recommendation` sur un événement en attente à jour.
+Un refus ou une acceptation suit le circuit de validation habituel. Aucun apprentissage en ligne.
+
+La première table couvre le premier incident et la seconde le suivant. Une journée dure
+1 440 minutes depuis l’origine du planning. Le serveur compte les événements résolus du jour.
+Au-delà de deux décisions, en cas de révisions cumulées, sans référence ou sans modèle valide,
+il laisse le choix manuel. Une clé inconnue donne EDD comme repli expérimental.
+Les trois méthodes restent proposées au planificateur même si le modèle préfère une autre option.
+
+### Reproduire le modèle
+
+Dans PowerShell à la racine du dépôt, utiliser Python 3.12 avec les dépendances du projet.
+La première commande génère ou reprend les journées. La seconde réentraîne uniquement
+à partir du dossier `days` complet, y compris sur le poste d’un coéquipier sans les CSV initiaux.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_rl.py
+.\.venv\Scripts\python.exe scripts/train_rl.py --from-days
+```
+
+Les résultats vont dans `outputs/rl/v1/`. Pour une nouvelle expérience, utiliser un nouveau
+répertoire avec `--output outputs/rl/v2`, notamment après tout changement de simulation.
+Les fichiers de sortie du répertoire choisi sont remplacés. Le modèle livré reste inchangé.
+Après revue, le remplacement manuel de `app/rl/policy.json` déploie une version en observation.
+
+- `days/manifest.json` contient les hypothèses de calibration et la taille des groupes.
+  Les fichiers par graine conservent l’usine, les commandes, les deux événements, le planning
+  de départ, les branches et les indicateurs de chaque action.
+- `transitions.csv` contient 3 premières décisions et 9 suites par journée. Pour retrouver
+  une trajectoire, joindre sur la graine et l’action précédente. Les branches partagent la
+  même journée et restent ensemble dans un seul groupe.
+- `sensors.csv` fournit des instantanés synthétiques à chaque incident pour les quatre presses.
+  La branche initiale est commune, les trois suivantes dépendent du premier choix.
+  Les accélérations sont en m/s². Un cycle vide signifie qu’aucune pièce n’a été terminée.
+- `policy.json` contient les tables et les effectifs. `report.json` conserve les références
+  fixes, la règle de durée (CP-SAT dès 60 minutes, EDD sinon), la validation et les tests.
+
+### Données et limites
+
+Ce premier entraînement utilise 44 lignes de replays Wokwi locaux pour la température
+médiane en marche et une plage de variation de vitesse par presse. La demi-étendue
+des cycles divisée par la médiane est bornée entre 1 et 5 %. Sans mesures, les valeurs
+par défaut sont 60 °C et 2 %. Les huit commandes CSV guident les tailles, échéances et
+priorités des six premiers lots. Les autres lots viennent de l’usine synthétique du projet.
+Ces exemples ne permettent pas d’estimer la fréquence industrielle des pannes.
+
+Les journées ont un premier arrêt de presse, puis une panne, un retard, un blocage de moule
+ou une commande urgente. Les durées sont des hypothèses connues à la décision. Les mesures
+brutes et les étiquettes de défaut restent hors des entrées de l’agent. Le score reprend
+les formules du prototype ci-dessous. Le modèle détaillé ajoute le nombre d’opérations
+touchées (0, 1 ou 2 et plus). La validation choisit entre les deux variantes avant le test.
+
+### Résultats du modèle ipr-q1-9ddd73c2d0f4
+
+1 000 journées d’apprentissage, 200 de validation et 200 de test avec des graines disjointes.
+Les 40 journées difficiles du test augmentent les quantités de 25 % et allongent les
+indisponibilités du second incident. Chaque planning final est vérifié par SimPy.
+CP-SAT utilise un seul fil, une limite de 2 s et 0,08 unité de temps déterministe dans les
+processus d’entraînement. Les temps excluent le démarrage de l’API et de ses sous-processus.
+Le solveur interactif garde son budget habituel. Les résultats dépendent de la version
+d’OR-Tools (9.15.6755 sur ce poste). Pour reproduire exactement les tables, utiliser les journées archivées.
+
+| Stratégie | Score moyen | Retard pondéré | Stabilité | Livraison à temps |
+|---|---:|---:|---:|---:|
+| EDD | -166,70 | 117,39 | 73,27 % | 95,90 % |
+| ATC | -171,01 | 122,84 | 59,33 % | 94,84 % |
+| CP-SAT | -144,53 | 96,75 | 76,98 % | 96,95 % |
+| Règle de durée | -149,18 | 100,69 | 74,94 % | 96,60 % |
+| RL détaillé | -150,66 | 102,67 | 76,02 % | 96,79 % |
+
+Le RL gagne face à CP-SAT sur 5 jours, fait égalité sur 179 et perd sur 16.
+Le gain en validation ne se confirme pas en test. Garder le mode observation.
+Avant d’essayer DQN, diversifier le premier incident, les charges et les durées,
+puis réserver de nouvelles journées de test indépendantes.
+
+## 1. Prototype historique à deux décisions
 
 Depuis la racine du projet, avec les dépendances habituelles du MVP, lancer le banc d'essai local.
 
