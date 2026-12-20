@@ -162,3 +162,7 @@ def test_m2_assisted_vs_cpsat_on_same_revision(scenario, db):
     assert client.post(url, json=payload).status_code == 409
     db.expire_all()
     assert flow.repo.current().configuration['outcome']['completion_minutes'] == ends
+    from app.rl.feedback import cases
+    record, = cases(db, 'SIMULATION')
+    assert record['version'] == proposal['id'] and record['excess'] == 0
+    assert not list(cases(db, 'PRODUCTION'))
