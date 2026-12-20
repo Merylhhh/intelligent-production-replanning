@@ -346,6 +346,8 @@ def test_sensor_page_selects_generator_when_fallback_activates(ui_backend,monkey
         result=original(method,path,**kwargs)
         if path=='/health/mqtt':
             result.update(connected=False,fallback_enabled=True,fallback_active=True,started_at='2026-12-20T14:00:00+00:00')
+        if path=='/telemetry/readings':
+            return [dict(machine_id='M1',source='GENERATOR',timestamp='2026-12-20T14:00:00+00:00',temperature_c=61.19)]
         return result
     monkeypatch.setattr(sensors,'api',api)
     page=page_test('sensors','sensors')
@@ -365,6 +367,32 @@ def test_assisted_preview_and_manual_control(ui_backend):
     assert not page.exception
     assert any(method=='POST' and path.endswith('/replan') and params['json']['mode']=='ASSISTED'
                for method,path,params in ui_backend.calls)
+
+
+def test_sensor_live_refresh_only_polls_machine_status(ui_backend, monkeypatch):
+    import dashboard.pages.sensors as sensors
+    original = sensors.api
+    def api(method, path, **kwargs):
+        data = original(method, path, **kwargs)
+        if path == '/telemetry/status':
+            data['wokwi_machines'] = [
+                dict(alias=m, status='NO_DATA' if m=='M2' else 'NORMAL', age_seconds=8 if m=='M2' else 1,
+                     latest=dict(temperature_c=61.19, current_a=7.8)) for m in ('M1','M2','M3','M4')]
+        if path == '/health/mqtt':
+            data['connected'] = True
+        return data
+    monkeypatch.setattr(sensors, 'api', api)
+    page = page_test('sensors','sensors')
+    assert not page.toggle(key='sensor-live').value
+    assert len([call for call in ui_backend.calls if call[1]=='/telemetry/status']) == 1
+    page.toggle(key='sensor-live').set_value(True).run()
+    assert not page.exception
+    assert len([call for call in ui_backend.calls if call[1]=='/telemetry/readings']) == 2
+    ui_backend.calls.clear()
+    fragment = page_test('sensors','_live_machines')
+    assert not fragment.exception
+    assert [m.value for m in fragment.metric] == ['61.19 °C','—','61.19 °C','61.19 °C']
+    assert [call[1] for call in ui_backend.calls] == ['/telemetry/status','/health/mqtt']
 
 
 def test_archived_wokwi_filter_uses_simulation_clock_and_preserves_source(ui_backend, monkeypatch):

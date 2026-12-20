@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from dashboard.components.client import api
-from dashboard.components.design import page_header,panel,empty_state,flash,COLORS,MACHINE_COLORS,workflow_next,metric_card,workflow_switch
+from dashboard.components.design import page_header,panel,empty_state,flash,COLORS,MACHINE_COLORS,workflow_next,workflow_switch
 from dashboard.components.charts import style_figure
 from dashboard.components.telemetry import alert_policy,source_summary
 
@@ -166,6 +166,52 @@ def _plot_metric(rows, machine_ids):
         st.caption('Cliquez sur une série EWMA dans la légende pour afficher sa moyenne mobile pondérée.')
 
 
+def _snapshot() -> tuple[dict, dict]:
+    return api('GET', '/telemetry/status'), api('GET', '/health/mqtt')
+
+
+def _machine_panel(status, mqtt):
+    fallback = mqtt.get('fallback_active', False)
+    machines = status.get('wokwi_machines', [])
+    connected = mqtt.get('connected')
+    if fallback:
+        st.info('Générateur de secours actif · mesures locales. Le flux Wokwi direct est en attente.')
+    elif not connected:
+        st.warning('MQTT déconnecté · reconnexion automatique. Les mesures enregistrées restent disponibles.')
+    elif not any(m['status'] != 'NO_DATA' for m in machines):
+        st.info('MQTT connecté · en attente de nouvelles mesures Wokwi.')
+    else:
+        st.success('MQTT connecté · mesures Wokwi reçues')
+    states = {'NORMAL':'Normal', 'ATTENTION':'Attention', 'DOWN':'Arrêt confirmé', 'NO_DATA':'Sans signal récent'}
+    if machines:
+        for col, item in zip(st.columns(len(machines)), machines):
+            with col, st.container(border=True):
+                sample = item.get('latest') or {}
+                st.markdown(f"**{item['alias']}** · {states[item['status']]}")
+                temp = sample.get('temperature_c')
+                age = item.get('age_seconds')
+                recent = item['status'] != 'NO_DATA'
+                st.metric('Température', f'{temp:.2f} °C' if recent and temp is not None else '—')
+                if recent:
+                    for field, title, unit in [('vibration_mm_s','Vibration','mm/s'), ('current_a','Courant','A'),
+                                                ('cycle_time_s','Cycle','s'), ('pieces_per_min','Production','p/min')]:
+                        value = sample.get(field)
+                        if value is not None:
+                            st.caption(f'{title} · {value:.2f} {unit}')
+                st.caption(f'Dernier signal il y a {int(age)} s' if age is not None else 'Aucun message reçu')
+    st.caption(f"État du flux Wokwi direct à {datetime.now():%H:%M:%S} · "
+               f"{mqtt.get('messages_recorded', 0)} messages enregistrés · "
+               f"{mqtt.get('messages_ignored', mqtt.get('messages_rejected', 0))} ignorés")
+    error = mqtt.get('last_ignored_reason') or mqtt.get('last_rejection_reason') or mqtt.get('last_error')
+    if error:
+        st.caption(f'Dernier diagnostic MQTT · {error}')
+
+
+@st.fragment(run_every=f'{UI_REFRESH_SECONDS:g}s')
+def _live_machines():
+    _machine_panel(*_snapshot())
+
+
 def _filter_readings(rows, source, machine, minutes):
     filtered = [row for row in rows if (machine == 'Toutes' or row['machine_id'] == machine)
                 and (source == 'Toutes' or row['source'] == source or (source == 'WOKWI' and is_wokwi(row)))]
@@ -176,99 +222,32 @@ def _filter_readings(rows, source, machine, minutes):
     return filtered
 
 
-@st.fragment(run_every=f'{UI_REFRESH_SECONDS:g}s')
 def sensors() -> None:
-    refresh = page_header('Sources et capteurs simul\u00e9s', 'Mesures, d\u00e9tection et revue des alertes.',
-                          action_label='Actualiser', action_icon=':material/refresh:', action_key='refresh-sensors')
-    if refresh:
-        st.rerun()
+    page_header('Sources et capteurs', 'Surveillez les presses et examinez les mesures enregistrées.',
+                action_label='Actualiser', action_icon=':material/refresh:', action_key='refresh-sensors')
     twin = api('GET','/twin')
-    status = api('GET','/telemetry/status')
-    mqtt = api('GET','/health/mqtt')
-    fallback_active = bool(mqtt.get('fallback_active'))
-    previous_fallback = bool(st.session_state.get('_sensor_fallback_was_active', False))
-    if fallback_active and not previous_fallback:
-        if st.session_state.get('telemetry-source-filter', 'WOKWI') == 'WOKWI':
-            st.session_state['telemetry-source-filter'] = 'GENERATOR'
-            st.session_state['_sensor_source_auto_switched'] = True
-    elif not fallback_active and previous_fallback:
-        if (st.session_state.get('_sensor_source_auto_switched') and
-                st.session_state.get('telemetry-source-filter') == 'GENERATOR'):
-            st.session_state['telemetry-source-filter'] = 'WOKWI'
-            st.session_state['_sensor_source_auto_switched'] = False
-    st.session_state['_sensor_fallback_was_active'] = fallback_active
-    last_message = mqtt.get('last_message_at')
-    reference = last_message or mqtt.get('started_at')
-    age_seconds = None
-    if reference:
-        try:
-            age_seconds = max(0, (datetime.now(timezone.utc) -
-                                  datetime.fromisoformat(reference.replace('Z', '+00:00'))).total_seconds())
-        except (TypeError, ValueError):
-            age_seconds = None
-    live = bool(mqtt.get('connected') and age_seconds is not None and age_seconds <= 30)
+    status, mqtt = _snapshot()
+    live = st.toggle('Suivi en direct des machines', value=False, key='sensor-live',
+                     help=f'Actualise uniquement le flux Wokwi direct toutes les {UI_REFRESH_SECONDS:g} s.')
     if live:
-        age_label = f"il y a {int(age_seconds)} s" if last_message else "en attente du premier message"
-        st.success(f"Wokwi connecté · dernier message {age_label}", icon=':material/cloud_done:')
+        _live_machines()
     else:
-        duration = f"{age_seconds / 60:.1f} min" if age_seconds is not None else "depuis le démarrage"
-        causes = mqtt.get('last_error') or status.get('wokwi_error') or (
-            "causes possibles : simulateur Wokwi arrêté, topic incorrect, broker inaccessible ou réseau interrompu")
-        st.error(f"Wokwi déconnecté depuis {duration} : aucune nouvelle mesure. {causes}",
-                 icon=':material/cloud_off:')
-    if fallback_active:
-        st.warning('Générateur de secours actif : les mesures locales sont enregistrées sous la source GENERATOR.',
-                   icon=':material/settings_backup_restore:')
-    today_counts = status.get('source_counts_today', {})
-    st.caption('Mesures enregistrées aujourd’hui · ' + ' · '.join(
-        f"{source} : {today_counts.get(source, 0)}" for source in ('WOKWI','GENERATOR','IMPORTED','SIMULATED')))
-    st.info(source_summary(status),icon=':material/info:')
-    st.caption(f"Données simulées via Wokwi · mesures toutes les {WOKWI_CONFIG['mqtt']['message_interval_seconds']:g} s · "
-               f"actualisation automatique toutes les {UI_REFRESH_SECONDS:g} s · "
-               f"confirmation sur {WOKWI_CONFIG['thresholds']['confirm_samples']} mesures · "
-               f"« Pas de données » après {WOKWI_CONFIG['stream']['stale_after_seconds']} s.")
-    st.subheader('État des machines Wokwi')
-    cards = st.columns(4)
-    states = {'NORMAL':('Normal',COLORS['green']),'ATTENTION':('Attention',COLORS['orange']),
-              'DOWN':('En panne',COLORS['red']),'NO_DATA':('Pas de données',COLORS['muted'])}
-    for col, item in zip(cards, status.get('wokwi_machines', [])):
-        label, color = states[item['status']]
-        latest = item.get('latest') or {}
-        seen = f"Dernier message : {int(item['age_seconds'])} s" if item.get('age_seconds') is not None else 'Aucun message reçu'
-        with col, st.container(border=True):
-            st.markdown(f"**{item['alias']}** · <span style='color:{color};font-weight:700'>{label}</span>",unsafe_allow_html=True)
-            st.caption(seen)
-            if latest:
-                current = latest.get('current_a')
-                production = latest.get('pieces_per_min')
-                current_text = f"{current:.1f} A" if current is not None else 'Courant : N/A'
-                production_text = f"{production:.2f} pièce/min" if production is not None else 'Production : N/A'
-                st.caption(f"{latest.get('temperature_c', '—')} °C · {latest.get('vibration_mm_s', '—')} mm/s · cycle {latest.get('cycle_time_s', '—')} s")
-                st.caption(f"{current_text} · {production_text}")
-    if not status.get('wokwi_connected'):
-        st.warning('Le consommateur MQTT est déconnecté. Il réessaiera automatiquement.' +
-                   (f" Détail : {status['wokwi_error']}" if status.get('wokwi_error') else ''))
-    received_at = mqtt.get('last_message_at') or 'Aucun message reçu'
-    st.caption(f"MQTT · {'Connecté' if mqtt.get('connected') else 'Déconnecté'} · dernier message : {received_at} · "
-               f"reçus : {mqtt.get('messages_received', 0)} · enregistrés : {mqtt.get('messages_recorded', 0)} · "
-               f"ignorés : {mqtt.get('messages_ignored', mqtt.get('messages_rejected', 0))}")
-    if mqtt.get('last_ignored_reason') or mqtt.get('last_rejection_reason'):
-        st.warning(f"Dernier message Wokwi ignoré : {mqtt.get('last_ignored_reason') or mqtt.get('last_rejection_reason')}")
-    all_readings = api('GET','/telemetry/readings',params={'limit':10000})
-    readings = all_readings
+        _machine_panel(status, mqtt)
+    readings = api('GET','/telemetry/readings',params={'limit':10000})
     alerts = api('GET','/telemetry/alerts')
-    linked_events = sum(bool(alert.get('event_id')) for alert in alerts)
-    summary = [('Mesures', len(readings), '\u25c9', 'Toutes machines et sources'),
-               ('Alertes', len(alerts), '\u0021', 'Toutes machines'),
-               ('\u00c9v\u00e9nements li\u00e9s', linked_events, '\u2197', 'Alertes confirm\u00e9es'),
-               ('Flux actifs', len(status['streams']), '\u2301', 'Toutes machines et sources')]
-    columns = st.columns(4)
-    for col, args in zip(columns, summary):
-        with col:
-            metric_card(*args)
-    wokwi_overview(twin, status, all_readings)
-    tabs = st.tabs(['Acquisition et simulation','Mesures et EWMA','Alertes et politique','Import JSON'])
-    with tabs[0],panel():
+    linked = sum(bool(a.get('event_id')) for a in alerts)
+    st.caption(f"Historique chargé à {datetime.now():%H:%M:%S} · {len(readings)} mesures · "
+               f"{len(alerts)} alertes · {linked} événements liés. Cliquez sur Actualiser pour le mettre à jour.")
+    with st.expander('Détail des sources et dernières mesures Wokwi enregistrées'):
+        st.write(source_summary(status))
+        st.caption('WOKWI désigne le flux direct. Les captures Wokwi du connecteur sont stockées sous IMPORTED.')
+        if any(map(is_wokwi, readings)):
+            wokwi_overview(twin, status, readings)
+        else:
+            st.caption('Aucune mesure Wokwi dans cet historique.')
+    measures, acquisition, review, upload_tab = st.tabs(
+        ['Mesures et EWMA', 'Acquisition et simulation', 'Alertes et politique', 'Import JSON'])
+    with acquisition,panel():
         machine = st.selectbox('Machine à simuler',[m['id'] for m in twin['machines']],key='sensor-machine')
         st.subheader('Générer une séquence de mesures')
         st.caption('Valeurs entièrement synthétiques : température, vibration, courant et état marche/arrêt. Les horodatages suivent l’origine de la simulation, pas une horloge physique.')
@@ -308,14 +287,24 @@ def sensors() -> None:
             result = api('POST','/telemetry/simulate',json=payload)
             flash(f"{result['created']} mesures stockées, {len(result['alerts'])} alerte(s). Aucun planning appliqué automatiquement.")
             st.rerun()
-    with tabs[1]:
+    with measures:
         if not readings:
             empty_state('Aucune mesure enregistrée.','Wokwi, les séquences simulées et les imports apparaîtront ici pour les quatre machines.')
         else:
             st.subheader('Filtres des mesures et graphiques')
             f_source, f_machine, f_window = st.columns([1, 1, 1.2])
             source_options = ['WOKWI', 'GENERATOR', 'IMPORTED', 'SIMULATED', 'Toutes']
-            selected_source = f_source.selectbox('Source', source_options, index=0, key='telemetry-source-filter')
+            if 'telemetry-source-filter' not in st.session_state:
+                available = {r['source'] for r in readings}
+                if mqtt.get('fallback_active') and 'GENERATOR' in available:
+                    default = 'GENERATOR'
+                elif any(map(is_wokwi, readings)):
+                    default = 'WOKWI'
+                else:
+                    default = next((key for key in source_options if key in available), 'Toutes')
+                st.session_state['telemetry-source-filter'] = default
+            selected_source = f_source.selectbox('Source', source_options, key='telemetry-source-filter',
+                help='WOKWI inclut le direct et les captures du connecteur identifiées par wokwi-.')
             machine_options = ['Toutes'] + [m['id'] for m in twin['machines']]
             selected_machine = f_machine.selectbox('Machine', machine_options, index=0, key='telemetry-machine-filter')
             window_options = {'3 minutes': 3, '1 minute': 1, '10 minutes': 10, '1 heure': 60, 'Tout': None}
@@ -378,7 +367,7 @@ def sensors() -> None:
             csv_data = export_frame.to_csv(index=False).encode('utf-8-sig')
             st.download_button('Exporter en CSV', data=csv_data, file_name='mesures_capteurs.csv',
                                mime='text/csv', key='telemetry-export-csv', disabled=export_frame.empty)
-    with tabs[2]:
+    with review:
         if not alerts:
             empty_state('Aucune alerte de mesure.','Une séquence normale ne doit pas produire artificiellement une anomalie.')
         for alert in alerts:
@@ -393,7 +382,7 @@ def sensors() -> None:
                         workflow_switch('reoptimization')
                 with st.expander('Preuve et paramètres de détection'):
                     st.json(alert.get('evidence',{}))
-    with tabs[3],panel():
+    with upload_tab,panel():
         st.subheader('Importer des mesures horodatées')
         st.caption('Import manuel uniquement, sans connexion matérielle. Fournissez un objet JSON avec readings, config et policy_mode ; la source doit être IMPORTED.')
         upload = st.file_uploader('Mesures JSON · 500 observations maximum',type=['json'],key='sensor-json')
