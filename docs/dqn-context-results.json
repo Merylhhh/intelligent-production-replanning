@@ -1,0 +1,82 @@
+{
+  "features": [
+    "temperature_delta",
+    "vibration_delta",
+    "current_a",
+    "cycle_s",
+    "cycle_known",
+    "remaining_units",
+    "recovery_minute",
+    "available_molds",
+    "prior_stops_per_hour"
+  ],
+  "sizes": {
+    "train": 1000,
+    "validation": 200,
+    "test": 200
+  },
+  "validation": {
+    "seed": 97,
+    "step": 2700,
+    "loss": 0.5285589098930359,
+    "score": -111.88516557693481
+  },
+  "baseline": {
+    "score": -138.0345,
+    "stability": 0.709375,
+    "seconds": 0.016751,
+    "tardiness": 89.27,
+    "makespan": 429.52,
+    "on_time": 0.968686,
+    "utilization": 0.714874,
+    "p95_seconds": 0.05343,
+    "fallbacks": 0,
+    "choices": {
+      "EDD": 158,
+      "ATC": 51,
+      "CP-SAT": 191
+    }
+  },
+  "candidate": {
+    "score": -158.785833,
+    "stability": 0.694583,
+    "seconds": 0.015962,
+    "tardiness": 110.245,
+    "makespan": 424.325,
+    "on_time": 0.961378,
+    "utilization": 0.725998,
+    "p95_seconds": 0.041722,
+    "fallbacks": 0,
+    "choices": {
+      "EDD": 132,
+      "ATC": 97,
+      "CP-SAT": 171
+    }
+  },
+  "cp_sat": {
+    "score": -144.525167,
+    "stability": 0.769792,
+    "seconds": 0.043989,
+    "tardiness": 96.75,
+    "makespan": 431.71,
+    "on_time": 0.969519,
+    "utilization": 0.710454,
+    "p95_seconds": 0.121559,
+    "fallbacks": 0,
+    "choices": {
+      "EDD": 0,
+      "ATC": 0,
+      "CP-SAT": 400
+    }
+  },
+  "paired": {
+    "wins": 45,
+    "ties": 94,
+    "losses": 61,
+    "delta": -20.75133333333333,
+    "ci95": [
+      -36.33414166666667,
+      -7.105274999999999
+    ]
+  }
+}

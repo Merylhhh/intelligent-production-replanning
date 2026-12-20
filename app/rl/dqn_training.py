@@ -15,7 +15,7 @@ class Network(nn.Module):
         super().__init__()
         self.register_buffer('mean', inputs.mean(0))
         self.register_buffer('std', inputs.std(0, unbiased=False).clamp_min(.1))
-        self.first = nn.Linear(len(FEATURES), HIDDEN)
+        self.first = nn.Linear(inputs.shape[-1], HIDDEN)
         self.second = nn.Linear(HIDDEN, HIDDEN)
         self.value = nn.Linear(HIDDEN, 1)
         self.advantage = nn.Linear(HIDDEN, len(METHODS))
@@ -25,14 +25,14 @@ class Network(nn.Module):
         a = self.advantage(h)
         return self.value(h) + a - a.mean(-1, keepdim=True)
 
-    def export(self):
+    def export(self, extra=()):
         params = {k:v.tolist() for k, v in self.state_dict().items()}
         identifier = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:12]
-        return dict(schema='dueling-v1', version='dqn-'+identifier, features=list(FEATURES),
+        return dict(schema='dueling-v1', version='dqn-'+identifier, features=list(FEATURES + extra),
                     actions=list(METHODS), scale=SCALE, params=params)
 
 
-def replay(days, split):
+def replay(days, split, extra=()):
     # Each row holds the three outcomes for a common state. Sample complete
     # action groups together to reduce noise from the random second incident.
     x, rewards = [], []
@@ -52,9 +52,9 @@ def replay(days, split):
                 expected = None if terminal else paths[r['action'], METHODS[0]]['state']
                 if r['next_state'] != expected:
                     raise ValueError('Mismatched successor')
-            x.append(encode(int(terminal), state))
+            x.append(encode(int(terminal), state, extra))
             rewards.append([r['reward'] for r in rows])
-    return (torch.from_numpy(np.stack(x)).reshape(-1,4,len(FEATURES)),
+    return (torch.from_numpy(np.stack(x)).reshape(-1,4,len(FEATURES + extra)),
             torch.tensor(rewards, dtype=torch.float32).reshape(-1,4,3))
 
 
@@ -78,13 +78,13 @@ def score(net, data):
     return (r[i, 0, a] + r[i, a+1, b]).double().mean().item()
 
 
-def train(train_days, validation_days, steps=3000, seeds=(11, 42, 97)):
+def train(train_days, validation_days, steps=3000, seeds=(11, 42, 97), *, extra=()):
     if {d['seed'] for d in train_days} & {d['seed'] for d in validation_days}:
         raise ValueError('Overlapping train/validation seeds')
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    x, r = replay(train_days, 'train')
-    validation = replay(validation_days, 'validation')
+    x, r = replay(train_days, 'train', extra)
+    validation = replay(validation_days, 'validation', extra)
     best, history = None, []
     for seed in seeds:
         torch.manual_seed(seed)
@@ -105,8 +105,8 @@ def train(train_days, validation_days, steps=3000, seeds=(11, 42, 97)):
                 entry = dict(seed=seed, step=step, loss=loss.item(), score=score(online, validation))
                 history.append(entry)
                 if best is None or entry['score'] > best['score']:
-                    best, checkpoint = entry, online.export()
+                    best, checkpoint = entry, online.export(extra)
                     sample = validation[0].numpy()
-                    np.testing.assert_allclose(DQN(checkpoint).scores(sample),
+                    np.testing.assert_allclose(DQN(checkpoint, extra).scores(sample),
                         online(validation[0]).detach().numpy()*SCALE, atol=.001, rtol=1e-5)
     return checkpoint, best, history

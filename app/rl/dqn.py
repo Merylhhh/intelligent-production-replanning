@@ -16,12 +16,13 @@ HIDDEN = 64
 SCALE = 100.0
 
 
-def encode(stage, obs):
+def encode(stage, obs, extra=()):
     """Only information available before choosing this decision's solver."""
     if stage not in (0, 1) or obs['kind'] not in EVENTS or set(obs['workload']) != set(MACHINES):
         raise ValueError('Unsupported factory or incident')
     vector = np.asarray([stage, *(obs['kind'] == e for e in EVENTS),
-                         *(obs[k] for k in FIELDS), *(obs['workload'][m] for m in MACHINES)],
+                         *(obs[k] for k in FIELDS), *(obs['workload'][m] for m in MACHINES),
+                         *(obs[k] for k in extra)],
                         dtype=np.float32)
     if not np.isfinite(vector).all():
         raise ValueError('Non-finite observation')
@@ -29,13 +30,15 @@ def encode(stage, obs):
 
 
 class DQN:
-    def __init__(self, data):
-        if (data['schema'] != 'dueling-v1' or tuple(data['features']) != FEATURES
+    def __init__(self, data, extra=()):
+        self.extra = tuple(extra)
+        features = FEATURES + self.extra
+        if (data['schema'] != 'dueling-v1' or tuple(data['features']) != features
                 or tuple(data['actions']) != METHODS or data['scale'] != SCALE):
             raise ValueError('Incompatible DQN checkpoint')
         self.version = data['version']
-        shapes = {'mean': (len(FEATURES),), 'std': (len(FEATURES),)}
-        for name, n, m in [('first', len(FEATURES), HIDDEN), ('second', HIDDEN, HIDDEN),
+        shapes = {'mean': (len(features),), 'std': (len(features),)}
+        for name, n, m in [('first', len(features), HIDDEN), ('second', HIDDEN, HIDDEN),
                            ('value', HIDDEN, 1), ('advantage', HIDDEN, len(METHODS))]:
             shapes[name+'.weight'] = (m, n)
             shapes[name+'.bias'] = (m,)
@@ -62,7 +65,7 @@ class DQN:
             return SCALE * (linear('value', h) + advantage - advantage.mean(axis=-1, keepdims=True))
 
     def advise(self, stage, obs):
-        q = self.scores(encode(stage, obs))
+        q = self.scores(encode(stage, obs, self.extra))
         return dict(method=METHODS[int(q.argmax())], scores=dict(zip(METHODS, q.tolist())),
                     version=self.version, fallback=False)
 
