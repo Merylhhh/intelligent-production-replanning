@@ -10,6 +10,7 @@ from app.services.scheduling_service import generate
 from app.monitoring.rules import detect, Thresholds
 from app.validation.plans import validate_plan
 from app.kpis.metrics import calculate, compare_tasks
+from app.rl.selector import recommend
 
 
 class ConflictError(ValueError):
@@ -70,6 +71,26 @@ class Workflow:
         self._alerts(updated, previous, row.id)
         return dict(id=row.id,status=row.status,**row.analysis)
 
+    def _observe_rl(self, factory, current, previous, event):
+        context = dict(mode='OBSERVATION', revision=factory.revision, event_id=event.id,
+                       parent_id=current.id if current else None)
+        if previous is None or current.basis_revision != factory.revision - 1:
+            return dict(**context, method=None, reason='Référence absente ou incidents cumulés.')
+        incident = EventInput.model_validate(event.payload)
+        # A production day starts at the planning origin and lasts 1440 minutes.
+        resolved = self.session.scalars(select(EventRow.payload).where(EventRow.status=='RESOLVED'))
+        stage = sum(p['time']//1440 == incident.time//1440 for p in resolved)
+        return {**context, **recommend(stage, factory, previous, incident)}
+
+    def recommendation(self, event_id: str) -> dict:
+        self.repo.lock()
+        event, factory = self.repo.event(event_id), self.repo.load()
+        if event.status != 'ANALYZED' or event.analysis.get('revision') != factory.revision:
+            raise ConflictError('Événement résolu ou obsolète.')
+        current = self.repo.current()
+        previous = Plan.model_validate(current.plan) if current else None
+        return self._observe_rl(factory, current, previous, event)
+
     def propose(self, request: SolveRequest, event_id: str | None = None) -> dict:
         self.repo.lock()
         if "seconds" not in request.model_fields_set:
@@ -81,6 +102,10 @@ class Workflow:
             raise ConflictError("Evenement deja resolu ou depasse par une nouvelle revision")
         current = self.repo.current()
         previous = Plan.model_validate(current.plan) if current else None
+        configuration = request.model_dump(mode='json')
+        if event:
+            configuration['rl'] = {**self._observe_rl(factory, current, previous, event),
+                                   'selected_method': request.method}
         plan = generate(factory,request,previous)
         if request.method=='CP-SAT':
             from app.services.capabilities import record_solver_result
@@ -88,7 +113,7 @@ class Workflow:
         valid = plan.status in ("FEASIBLE","OPTIMAL")
         row = VersionRow(parent_id=current.id if current else None, event_id=event_id,
                          basis_revision=factory.revision,state="PROPOSED" if valid else "FAILED",
-                         plan=plan.model_dump(mode="json"),configuration=request.model_dump(mode="json"),
+                         plan=plan.model_dump(mode="json"),configuration=configuration,
                          data_snapshot=factory.model_dump(mode="json"),
                          kpis=calculate(factory,plan,previous) if valid else {})
         self.session.add(row)

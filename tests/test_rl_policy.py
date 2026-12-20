@@ -1,0 +1,78 @@
+from copy import deepcopy
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from app.database.database import get_session
+from app.main import app
+from app.models.entities import VersionRow
+from app.rl import selector
+from app.rl.dataset import episode
+from app.rl.scenarios import calibration, day
+from app.rl.training import evaluate, fit
+from app.schemas.domain import SolveRequest
+from app.services.workflow import Workflow
+
+
+def test_small_day_end_to_end(tmp_path):
+    profile = calibration(tmp_path)
+    first = episode((100001, 'train', profile, False))
+    assert len(first['transitions']) == 12
+    assert len(first['sensors']) == 4
+    assert len(first['branches']) == 3
+    for row in first['transitions']:
+        assert row['done'] == (row['next_state'] is None)
+        assert 'reward' not in row['state'] and 'fault_label' not in row['state']
+    policy = fit([first], True)
+    assert sum(policy.support[0].values()) == 1
+    assert sum(policy.support[1].values()) == 3
+    before = deepcopy(policy)
+    test = episode((300003, 'test', profile, True))
+    summary, _ = evaluate(policy, [test])
+    assert set(summary) == {'RL','duration', *selector.METHODS}
+    assert policy == before
+    with pytest.raises(ValueError):
+        fit([test])
+
+
+def test_policy_boundaries(tmp_path, monkeypatch):
+    f, ref, event, _ = day(100000, calibration(tmp_path))
+    policy = selector.Policy.model_validate_json(selector.MODEL.read_bytes())
+    state = selector.observe(f, ref, event)
+    assert policy.advise(2, state)['method'] is None
+    unknown = policy.advise(0, dict(state, kind='UNKNOWN'))
+    assert unknown['fallback'] and unknown['method']=='EDD'
+    path = tmp_path/'unknown.json'
+    monkeypatch.setattr(selector, 'MODEL', path)
+    assert selector.recommend(0, f, ref, event)['method'] is None
+    path.write_text('{}')
+    assert selector.recommend(0, f, ref, event)['method'] is None
+
+
+def test_shadow_selection_never_changes_requested_method(db, monkeypatch):
+    flow = Workflow(db)
+    flow.seed()
+    ref = flow.propose(SolveRequest(method='EDD'))
+    flow.decide(ref['id'], True, 'Initial')
+    monkeypatch.setitem(app.dependency_overrides, get_session, lambda: db)
+    client = TestClient(app)
+    for index, (minute, machine, duration) in enumerate([(11,'M2',1),(150,'M3',30),(201,'M4',10)]):
+        event = client.post('/api/events', json=dict(type='MACHINE_DOWN', time=minute,
+                                                    resource_id=machine, duration=duration)).json()
+        path = f"/api/events/{event['id']}"
+        advice = client.get(path+'/recommendation').json()
+        assert db.scalar(select(func.count()).select_from(VersionRow)) == index+1
+        assert advice['parent_id']==ref['id']
+        if index < 2:
+            assert advice['stage']==index+1
+            assert advice['method'] in selector.METHODS
+        else:
+            assert advice['method'] is None
+        manual = 'ATC' if advice['method']!='ATC' else 'EDD'
+        proposal = client.post(path+'/replan', json={'method':manual}).json()
+        assert proposal['plan']['method']==manual
+        assert proposal['configuration']['rl']==dict(advice, selected_method=manual)
+        assert flow.repo.current().id==ref['id']
+        ref = flow.decide(proposal['id'], True, 'Checked')
+        assert client.get(path+'/recommendation').status_code==409

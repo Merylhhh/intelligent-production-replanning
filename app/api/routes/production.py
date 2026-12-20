@@ -143,6 +143,12 @@ def events(db: DB):
                  created_at=r.created_at.isoformat()) for r in db.scalars(select(EventRow).order_by(EventRow.created_at))]
 
 
+@router.get("/events/{event_id}/recommendation")
+def recommendation(event_id: str, db: DB):
+    """Read-only experimental selector. Never submits a plan."""
+    return Workflow(db).recommendation(event_id)
+
+
 @router.post("/events/{event_id}/replan",status_code=201)
 def replan(event_id: str,request: SolveRequest,db: DB):
     return Workflow(db).propose(request,event_id)
