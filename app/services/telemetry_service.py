@@ -334,10 +334,14 @@ class TelemetryService:
             .where(SensorReadingRow.recorded_at >= local_midnight).group_by(SensorReadingRow.source)).all()
         states = list(self.session.scalars(select(DetectorStateRow).order_by(DetectorStateRow.id)))
         from app.services.wokwi import listener
-        latest_wokwi = {}
-        for row in self.session.scalars(select(SensorReadingRow).where(SensorReadingRow.source=='WOKWI')
-                                        .order_by(SensorReadingRow.recorded_at.desc())):
-            latest_wokwi.setdefault(row.machine_id, row)
+        # Rank IDs in PostgreSQL so each refresh loads only one payload per press.
+        position = func.row_number().over(partition_by=SensorReadingRow.machine_id,
+            order_by=(SensorReadingRow.recorded_at.desc(), SensorReadingRow.id.desc()))
+        ranked = (select(SensorReadingRow.id, position.label('position'))
+                  .where(SensorReadingRow.source=='WOKWI').subquery())
+        latest_query = (select(SensorReadingRow).join(ranked, ranked.c.id==SensorReadingRow.id)
+                        .where(ranked.c.position==1))
+        latest_wokwi = {row.machine_id:row for row in self.session.scalars(latest_query)}
         now = datetime.now(timezone.utc)
         machines = []
         active_faults={s.machine_id:s.state.get('wokwi_faults',{}) for s in states if s.source=='WOKWI'}
