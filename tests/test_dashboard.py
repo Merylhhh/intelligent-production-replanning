@@ -365,3 +365,26 @@ def test_assisted_preview_and_manual_control(ui_backend):
     assert not page.exception
     assert any(method=='POST' and path.endswith('/replan') and params['json']['mode']=='ASSISTED'
                for method,path,params in ui_backend.calls)
+
+
+def test_archived_wokwi_filter_uses_simulation_clock_and_preserves_source(ui_backend, monkeypatch):
+    import dashboard.pages.sensors as sensors
+    original = sensors.api
+    def api(method, path, **kwargs):
+        if path=='/telemetry/readings':
+            return [dict(id=key,source='IMPORTED',machine_id='M1',temperature_c=61.19,
+                         timestamp=f'2026-01-05T08:{minute}:00+01:00')
+                    for key,minute in [('wokwi-first','01'),('wokwi-last','11'),('manual','12')]]
+        return original(method,path,**kwargs)
+    monkeypatch.setattr(sensors,'api',api)
+    page = page_test('sensors','sensors')
+    assert not page.exception
+    assert page.selectbox(key='telemetry-source-filter').value == 'WOKWI'
+    table = page.dataframe[-1].value
+    assert table['Température (°C)'].tolist() == ['61,19']
+    assert table['Source'].tolist() == ['IMPORTED']
+    page.selectbox(key='telemetry-window-filter').set_value('Tout').run()
+    assert len(page.dataframe[-1].value) == 2
+    page.selectbox(key='sensor-metric').set_value('Vibration').run()
+    assert not page.exception
+    assert any('Aucune valeur' in i.value for i in page.info)

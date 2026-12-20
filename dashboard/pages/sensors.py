@@ -166,6 +166,16 @@ def _plot_metric(rows, machine_ids):
         st.caption('Cliquez sur une série EWMA dans la légende pour afficher sa moyenne mobile pondérée.')
 
 
+def _filter_readings(rows, source, machine, minutes):
+    filtered = [row for row in rows if (machine == 'Toutes' or row['machine_id'] == machine)
+                and (source == 'Toutes' or row['source'] == source or (source == 'WOKWI' and is_wokwi(row)))]
+    filtered.sort(key=_observed_at, reverse=True)
+    if filtered and minutes is not None:
+        cutoff = _observed_at(filtered[0]) - timedelta(minutes=minutes)
+        filtered = [row for row in filtered if _observed_at(row) >= cutoff]
+    return filtered
+
+
 @st.fragment(run_every=f'{UI_REFRESH_SECONDS:g}s')
 def sensors() -> None:
     refresh = page_header('Sources et capteurs simul\u00e9s', 'Mesures, d\u00e9tection et revue des alertes.',
@@ -311,32 +321,12 @@ def sensors() -> None:
             window_options = {'3 minutes': 3, '1 minute': 1, '10 minutes': 10, '1 heure': 60, 'Tout': None}
             selected_window = f_window.selectbox('Fenêtre de temps', list(window_options), index=0,
                                                  key='telemetry-window-filter')
-            filtered = list(readings)
-            if selected_source != 'Toutes':
-                filtered = [r for r in filtered if r.get('source') == selected_source]
-            if selected_machine != 'Toutes':
-                filtered = [r for r in filtered if r.get('machine_id') == selected_machine]
-            minutes = window_options[selected_window]
-            if minutes is not None:
-                cutoff = datetime.now().astimezone() - timedelta(minutes=minutes)
-                filtered = [r for r in filtered if _observed_at(r).astimezone() >= cutoff]
-            filtered.sort(key=_observed_at, reverse=True)
-            st.caption(f"{len(filtered)} mesure(s) correspondent aux filtres sélectionnés.")
-            latest_columns = st.columns(4)
-            for col, machine_id in zip(latest_columns, [m['id'] for m in twin['machines']]):
-                machine_rows = [r for r in readings if r.get('machine_id') == machine_id
-                                and (selected_source == 'Toutes' or r.get('source') == selected_source)]
-                machine_rows.sort(key=_observed_at, reverse=True)
-                with col, st.container(border=True):
-                    st.markdown(f'**{machine_id}**')
-                    if machine_rows:
-                        last = machine_rows[0]
-                        state, _ = _reading_status(last)
-                        st.markdown(state)
-                        st.caption(_local_time(last))
-                    else:
-                        st.markdown('⚪ Pas de mesure')
-                        st.caption('Aucune mesure dans cette fenêtre')
+            filtered = _filter_readings(readings, selected_source, selected_machine, window_options[selected_window])
+            if filtered:
+                st.caption(f"{len(filtered)} mesures · fenêtre terminée à la dernière mesure du filtre "
+                           f"({_local_time(filtered[0])}). Les données historiques suivent l’horloge de simulation.")
+            if selected_source == 'WOKWI':
+                st.caption('Les lignes IMPORTED de cette sélection proviennent du connecteur Wokwi.')
             if filtered:
                 with panel():
                     _plot_metric(filtered, machine_options[1:])
@@ -360,7 +350,7 @@ def sensors() -> None:
                 table_rows.append({
                     'Heure': _local_time(item), 'Machine': item.get('machine_id', '—'),
                     'Source': item.get('source', '—'),
-                    'Température (°C)': value_or_na('temperature_c', 1),
+                    'Température (°C)': value_or_na('temperature_c'),
                     'Vibration (mm/s)': value_or_na('vibration_mm_s'), 'Cycle (s)': value_or_na('cycle_time_s', 1),
                     'Accélération X (m/s²)': value_or_na('acceleration_x_m_s2', 3),
                     'Accélération Y (m/s²)': value_or_na('acceleration_y_m_s2', 3),
