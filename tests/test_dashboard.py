@@ -222,9 +222,11 @@ def test_initial_empty_state_does_not_invent_a_schedule(ui_backend):
 def test_replanning_button_keeps_event_endpoint(ui_backend):
     ui_backend.history[1]['configuration']['rl'] = dict(
         method='EDD', selected_method='ATC', stage=1, reason='Test', support=42, version='test',
+        dqn=dict(method='CP-SAT', version='dqn-test', scores={'EDD':-19.,'ATC':-16.,'CP-SAT':-12.}),
         scores={'EDD':-14.,'ATC':-16.,'CP-SAT':-15.})
     page = page_test('planning','reoptimization')
     assert any('RL expérimental' in item.label for item in page.expander)
+    assert any(item.label == 'Double DQN' and item.value == 'CP-SAT' for item in page.metric)
     next(x for x in page.button if x.label=='Calculer le nouveau planning').click().run()
     assert not page.exception
     assert any(c[:2]==('POST','/events/event-001/replan') for c in ui_backend.calls)

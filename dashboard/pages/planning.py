@@ -119,14 +119,26 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
     rl = selected.get('configuration', {}).get('rl')
     if rl:
         with st.expander('RL expérimental · observation après calcul'):
-            st.caption('Le choix du planificateur reste prioritaire. Sur les journées de test, CP-SAT a obtenu le meilleur score moyen.')
-            st.write(f"Calcul demandé avec **{rl['selected_method']}**. Choix simulé de l’agent · **{rl['method'] or 'aucun'}**.")
-            st.write(rl['reason'])
+            dqn = rl.get('dqn')
+            manual, tabular, neural = st.columns(3)
+            manual.metric('Méthode demandée', rl['selected_method'])
+            tabular.metric('RL tabulaire', rl['method'] or 'Indisponible')
+            neural.metric('Double DQN', dqn['method'] if dqn else 'Indisponible')
+            st.caption('Seule la méthode demandée a été lancée. Les deux agents restent en observation.')
+            st.write('RL tabulaire · ' + rl['reason'])
             if rl.get('scores'):
                 st.caption(f"Décision {rl['stage']} · {rl['support']} observations par méthode · {rl['version']}")
-                st.dataframe([{'Méthode': name, 'Score Q estimé': round(value, 2)}
-                              for name, value in rl['scores'].items()], hide_index=True, width='stretch')
-                st.caption('Un score plus élevé est préférable. Ces estimations proviennent de journées synthétiques.')
+            if dqn:
+                st.caption('Double DQN · ' + dqn['version'])
+            if dqn or rl.get('scores'):
+                methods = ('EDD', 'ATC', 'CP-SAT')
+                scores = [{'Méthode': name} for name in methods]
+                for model, column in [(rl, 'Q tabulaire'), (dqn, 'Q Double DQN')]:
+                    if model and model.get('scores'):
+                        for row in scores:
+                            row[column] = round(model['scores'][row['Méthode']], 2)
+                st.dataframe(scores, hide_index=True, width='stretch')
+                st.caption('Comparer les méthodes dans chaque colonne. Un score plus élevé est préférable. Ces estimations proviennent de journées synthétiques.')
     with st.expander('Explications du calcul et configuration'):
         for text in selected['plan'].get('explanation',[]):
             st.write(text)
