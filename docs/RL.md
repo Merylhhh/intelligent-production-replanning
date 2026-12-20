@@ -82,8 +82,8 @@ d’OR-Tools (9.15.6755 sur ce poste). Pour reproduire exactement les tables, ut
 
 Le RL gagne face à CP-SAT sur 5 jours, fait égalité sur 179 et perd sur 16.
 Le gain en validation ne se confirme pas en test. Garder le mode observation.
-Avant d’essayer DQN, diversifier le premier incident, les charges et les durées,
-puis réserver de nouvelles journées de test indépendantes.
+Le [Double DQN hors ligne](DQN.md) est désormais entraîné et comparé sur les mêmes
+journées et sur 200 journées supplémentaires. Les deux modèles restent en observation.
 
 ## 1. Prototype historique à deux décisions
 
@@ -162,7 +162,7 @@ Sur une copie en mémoire du planning EDD accepté de révision 3, les trois mé
 
 En mode `REVIEW`, [l’examen de l’arrêt](SENSOR-PIPELINE.md#examiner-un-arrêt) utilise les signaux disponibles avant confirmation. L’API vérifie à nouveau les mesures et le planning à la création de l’événement. Le champ `stop_review` conserve l’estimation initiale, la reprise éventuelle et la durée retenue. Pour évaluer un agent qui décide à la minute 11, exclure de ses entrées toute observation arrivée à la minute 12.
 
-## 3. Ordre de réalisation
+## 3. Plan initial et pistes pour un environnement interactif
 
 1. **Consolider les données.** Journaliser l'heure de décision, la révision, la durée estimée, la disponibilité des quatre presses, la charge restante, les échéances, les ordres prioritaires, les moules bloqués et les opérations figées. Garder les événements futurs hors des observations.
 2. **Étendre le simulateur.** Isoler les fonctions de scénario, d'observation et de récompense dans `app/rl/`. Varier les dates, durées, lots et incidents successifs. Séparer entraînement, validation et test par journée complète et réserver aussi des situations inédites.
