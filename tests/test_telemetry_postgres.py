@@ -403,6 +403,14 @@ def test_api_ingestion_rolls_back_a_partially_valid_batch(db):
         app.dependency_overrides.clear()
 
 
+def test_wokwi_connection_is_not_physical_hardware(db, monkeypatch):
+    from app.services.wokwi import listener
+    monkeypatch.setattr(listener, 'connected', True)
+    status = TelemetryService(db).status()
+    assert status['wokwi_connected'] is True
+    assert status['hardware_connected'] is False
+
+
 def test_complete_api_cp_sat_sensor_event_replan_compare_accept(db):
     from fastapi.testclient import TestClient
     from app.main import app

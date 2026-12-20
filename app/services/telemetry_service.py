@@ -352,7 +352,7 @@ class TelemetryService:
                     'DOWN' if active_faults.get(machine_id,{}).get('running',{}).get('active') else
                     'ATTENTION' if any(v.get('active') for v in active_faults.get(machine_id,{}).values()) else 'NORMAL',
                 latest=row.payload if row else None))
-        return dict(hardware_connected=listener.connected,wokwi_connected=listener.connected,
+        return dict(hardware_connected=False,wokwi_connected=listener.connected,
             wokwi_error=listener.last_error,wokwi_machines=machines,automatic_plan_application=False,
             wokwi_stale_after_seconds=stale_after,
             wokwi_confirmation_samples=wokwi_config['thresholds']['confirm_samples'],
