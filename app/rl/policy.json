@@ -1,0 +1,274 @@
+{
+  "version": "ipr-q1-9ddd73c2d0f4",
+  "detailed": true,
+  "tables": [
+    {
+      "MACHINE_DOWN|long=0|late=0|impact=1": {
+        "EDD": -106.84027647104402,
+        "ATC": -110.22370588810982,
+        "CP-SAT": -106.91760661528436
+      },
+      "MACHINE_DOWN|long=1|late=0|impact=2": {
+        "EDD": -117.64465845439517,
+        "ATC": -117.3292568158851,
+        "CP-SAT": -117.01238491880724
+      },
+      "MACHINE_DOWN|long=1|late=0|impact=1": {
+        "EDD": -100.59374853768186,
+        "ATC": -104.47376951369246,
+        "CP-SAT": -99.30507761853815
+      },
+      "MACHINE_DOWN|long=0|late=0|impact=2": {
+        "EDD": -167.34274876189178,
+        "ATC": -163.74956347280647,
+        "CP-SAT": -166.03475837527424
+      },
+      "MACHINE_DOWN|long=0|late=0|impact=0": {
+        "EDD": -126.61672546537162,
+        "ATC": -127.86040010980483,
+        "CP-SAT": -126.61672546537162
+      },
+      "MACHINE_DOWN|long=1|late=1|impact=1": {
+        "EDD": -199.9113266283525,
+        "ATC": -134.10003453336788,
+        "CP-SAT": -181.2618929713946
+      },
+      "MACHINE_DOWN|long=0|late=1|impact=1": {
+        "EDD": -74.0561507936508,
+        "ATC": -63.91091470258137,
+        "CP-SAT": -50.16379202690201
+      },
+      "MACHINE_DOWN|long=1|late=1|impact=2": {
+        "EDD": -166.38226587827882,
+        "ATC": -181.50881826714848,
+        "CP-SAT": -180.02535022552826
+      },
+      "MACHINE_DOWN|long=1|late=0|impact=0": {
+        "EDD": -48.21875767896166,
+        "ATC": -76.47912269811711,
+        "CP-SAT": -48.21875767896166
+      }
+    },
+    {
+      "URGENT_ORDER|long=0|late=0|impact=0": {
+        "EDD": -309.43649425287356,
+        "ATC": -330.99224137931037,
+        "CP-SAT": -307.63931992337166
+      },
+      "MOLD_UNAVAILABLE|long=0|late=0|impact=0": {
+        "EDD": -39.69691876750701,
+        "ATC": -42.94873949579832,
+        "CP-SAT": -38.86218487394958
+      },
+      "MOLD_UNAVAILABLE|long=0|late=0|impact=2": {
+        "EDD": -43.155855855855854,
+        "ATC": -44.9972972972973,
+        "CP-SAT": -42.26756756756757
+      },
+      "MOLD_UNAVAILABLE|long=0|late=0|impact=1": {
+        "EDD": -41.728549382716054,
+        "ATC": -46.05694444444445,
+        "CP-SAT": -41.20262345679013
+      },
+      "MOLD_UNAVAILABLE|long=1|late=0|impact=2": {
+        "EDD": -58.21207729468599,
+        "ATC": -71.94541062801932,
+        "CP-SAT": -58.135265700483096
+      },
+      "MOLD_UNAVAILABLE|long=1|late=0|impact=1": {
+        "EDD": -50.16898550724638,
+        "ATC": -68.69333333333334,
+        "CP-SAT": -47.934347826086956
+      },
+      "MOLD_UNAVAILABLE|long=0|late=1|impact=1": {
+        "EDD": -62.63589743589744,
+        "ATC": -115.03589743589744,
+        "CP-SAT": -59.08974358974359
+      },
+      "MACHINE_DOWN|long=0|late=0|impact=2": {
+        "EDD": -43.15857605177994,
+        "ATC": -49.65404530744337,
+        "CP-SAT": -42.384466019417474
+      },
+      "MACHINE_DOWN|long=0|late=1|impact=2": {
+        "EDD": -70.56111111111112,
+        "ATC": -109.12222222222222,
+        "CP-SAT": -55.238888888888894
+      },
+      "MACHINE_DELAY|long=0|late=0|impact=1": {
+        "EDD": -44.392419175027875,
+        "ATC": -45.77246376811595,
+        "CP-SAT": -41.62831661092531
+      },
+      "MACHINE_DOWN|long=0|late=0|impact=1": {
+        "EDD": -44.036812570145905,
+        "ATC": -52.149046015712685,
+        "CP-SAT": -42.43254769921437
+      },
+      "MACHINE_DELAY|long=0|late=0|impact=2": {
+        "EDD": -44.245771144278606,
+        "ATC": -51.23582089552239,
+        "CP-SAT": -41.659701492537316
+      },
+      "MACHINE_DOWN|long=1|late=0|impact=1": {
+        "EDD": -49.88270042194093,
+        "ATC": -54.21877637130802,
+        "CP-SAT": -49.43016877637131
+      },
+      "MACHINE_DOWN|long=1|late=0|impact=2": {
+        "EDD": -63.68641975308642,
+        "ATC": -63.991975308641976,
+        "CP-SAT": -56.86666666666667
+      },
+      "URGENT_ORDER|long=0|late=1|impact=0": {
+        "EDD": -216.46324786324786,
+        "ATC": -267.82222222222225,
+        "CP-SAT": -211.6008547008547
+      },
+      "MOLD_UNAVAILABLE|long=1|late=1|impact=2": {
+        "EDD": -60.29166666666667,
+        "ATC": -64.95,
+        "CP-SAT": -50.94166666666667
+      },
+      "MACHINE_DELAY|long=1|late=0|impact=2": {
+        "EDD": -50.50021097046414,
+        "ATC": -56.02552742616034,
+        "CP-SAT": -47.99746835443038
+      },
+      "MACHINE_DELAY|long=1|late=0|impact=1": {
+        "EDD": -55.55027932960894,
+        "ATC": -60.40148975791434,
+        "CP-SAT": -54.226256983240226
+      },
+      "MACHINE_DELAY|long=1|late=1|impact=2": {
+        "EDD": -106.26111111111112,
+        "ATC": -122.06111111111112,
+        "CP-SAT": -73.86111111111111
+      },
+      "MOLD_UNAVAILABLE|long=1|late=1|impact=1": {
+        "EDD": -65.0375,
+        "ATC": -72.31666666666666,
+        "CP-SAT": -50.0375
+      },
+      "MACHINE_DOWN|long=0|late=1|impact=1": {
+        "EDD": -105.69666666666667,
+        "ATC": -127.05333333333333,
+        "CP-SAT": -83.01666666666667
+      },
+      "MACHINE_DELAY|long=0|late=1|impact=2": {
+        "EDD": -60.82222222222223,
+        "ATC": -75.05185185185186,
+        "CP-SAT": -62.2925925925926
+      },
+      "MOLD_UNAVAILABLE|long=1|late=0|impact=0": {
+        "EDD": -39.23461538461539,
+        "ATC": -42.84487179487179,
+        "CP-SAT": -38.84230769230769
+      },
+      "MOLD_UNAVAILABLE|long=0|late=1|impact=0": {
+        "EDD": -48.15555555555556,
+        "ATC": -93.66666666666667,
+        "CP-SAT": -39.93333333333334
+      },
+      "MACHINE_DOWN|long=1|late=1|impact=2": {
+        "EDD": -63.142857142857146,
+        "ATC": -138.65714285714287,
+        "CP-SAT": -58.11428571428572
+      },
+      "MACHINE_DELAY|long=0|late=1|impact=1": {
+        "EDD": -66.13055555555556,
+        "ATC": -93.03333333333333,
+        "CP-SAT": -62.72777777777778
+      },
+      "MACHINE_DELAY|long=0|late=0|impact=0": {
+        "EDD": -46.68333333333334,
+        "ATC": -62.13333333333333,
+        "CP-SAT": -39.861111111111114
+      },
+      "MACHINE_DELAY|long=1|late=1|impact=1": {
+        "EDD": -103.63333333333333,
+        "ATC": -109.28666666666668,
+        "CP-SAT": -87.31666666666666
+      },
+      "MACHINE_DOWN|long=1|late=0|impact=0": {
+        "EDD": -42.6,
+        "ATC": -45.93333333333334,
+        "CP-SAT": -42.6
+      },
+      "MOLD_UNAVAILABLE|long=1|late=1|impact=0": {
+        "EDD": -54.58333333333333,
+        "ATC": -71.4,
+        "CP-SAT": -54.31666666666666
+      },
+      "MOLD_UNAVAILABLE|long=0|late=1|impact=2": {
+        "EDD": -43.5,
+        "ATC": -92.36666666666667,
+        "CP-SAT": -43.85000000000001
+      },
+      "MACHINE_DOWN|long=1|late=1|impact=1": {
+        "EDD": -85.69047619047619,
+        "ATC": -86.24285714285715,
+        "CP-SAT": -69.11904761904762
+      },
+      "MACHINE_DELAY|long=1|late=0|impact=0": {
+        "EDD": -42.452380952380956,
+        "ATC": -108.00952380952381,
+        "CP-SAT": -42.58571428571429
+      },
+      "MACHINE_DOWN|long=0|late=0|impact=0": {
+        "EDD": -41.31754385964913,
+        "ATC": -72.28070175438596,
+        "CP-SAT": -40.61578947368421
+      }
+    }
+  ],
+  "support": [
+    {
+      "MACHINE_DOWN|long=0|late=0|impact=1": 423,
+      "MACHINE_DOWN|long=1|late=0|impact=2": 455,
+      "MACHINE_DOWN|long=1|late=0|impact=1": 67,
+      "MACHINE_DOWN|long=0|late=0|impact=2": 29,
+      "MACHINE_DOWN|long=0|late=0|impact=0": 13,
+      "MACHINE_DOWN|long=1|late=1|impact=1": 2,
+      "MACHINE_DOWN|long=0|late=1|impact=1": 4,
+      "MACHINE_DOWN|long=1|late=1|impact=2": 4,
+      "MACHINE_DOWN|long=1|late=0|impact=0": 3
+    },
+    {
+      "URGENT_ORDER|long=0|late=0|impact=0": 696,
+      "MOLD_UNAVAILABLE|long=0|late=0|impact=0": 119,
+      "MOLD_UNAVAILABLE|long=0|late=0|impact=2": 37,
+      "MOLD_UNAVAILABLE|long=0|late=0|impact=1": 216,
+      "MOLD_UNAVAILABLE|long=1|late=0|impact=2": 69,
+      "MOLD_UNAVAILABLE|long=1|late=0|impact=1": 230,
+      "MOLD_UNAVAILABLE|long=0|late=1|impact=1": 13,
+      "MACHINE_DOWN|long=0|late=0|impact=2": 103,
+      "MACHINE_DOWN|long=0|late=1|impact=2": 6,
+      "MACHINE_DELAY|long=0|late=0|impact=1": 299,
+      "MACHINE_DOWN|long=0|late=0|impact=1": 297,
+      "MACHINE_DELAY|long=0|late=0|impact=2": 67,
+      "MACHINE_DOWN|long=1|late=0|impact=1": 158,
+      "MACHINE_DOWN|long=1|late=0|impact=2": 162,
+      "URGENT_ORDER|long=0|late=1|impact=0": 39,
+      "MOLD_UNAVAILABLE|long=1|late=1|impact=2": 4,
+      "MACHINE_DELAY|long=1|late=0|impact=2": 158,
+      "MACHINE_DELAY|long=1|late=0|impact=1": 179,
+      "MACHINE_DELAY|long=1|late=1|impact=2": 6,
+      "MOLD_UNAVAILABLE|long=1|late=1|impact=1": 8,
+      "MACHINE_DOWN|long=0|late=1|impact=1": 10,
+      "MACHINE_DELAY|long=0|late=1|impact=2": 9,
+      "MOLD_UNAVAILABLE|long=1|late=0|impact=0": 26,
+      "MOLD_UNAVAILABLE|long=0|late=1|impact=0": 3,
+      "MACHINE_DOWN|long=1|late=1|impact=2": 7,
+      "MACHINE_DELAY|long=0|late=1|impact=1": 12,
+      "MACHINE_DELAY|long=0|late=0|impact=0": 18,
+      "MACHINE_DELAY|long=1|late=1|impact=1": 10,
+      "MACHINE_DOWN|long=1|late=0|impact=0": 2,
+      "MOLD_UNAVAILABLE|long=1|late=1|impact=0": 2,
+      "MOLD_UNAVAILABLE|long=0|late=1|impact=2": 2,
+      "MACHINE_DOWN|long=1|late=1|impact=1": 7,
+      "MACHINE_DELAY|long=1|late=0|impact=0": 7,
+      "MACHINE_DOWN|long=0|late=0|impact=0": 19
+    }
+  ]
+}
