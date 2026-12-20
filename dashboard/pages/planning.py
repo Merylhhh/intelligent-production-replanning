@@ -118,15 +118,21 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
                 st.caption('Aucune différence d’affectation ou d’horaire entre ces versions.')
     rl = selected.get('configuration', {}).get('rl')
     if rl:
-        with st.expander('RL expérimental · observation après calcul'):
+        with st.expander('RL expérimental · décision après calcul'):
             dqn = rl.get('dqn')
             ppo = rl.get('ppo')
             manual, tabular, neural, actor = st.columns(4)
-            manual.metric('Méthode demandée', rl['selected_method'])
+            manual.metric('Méthode exécutée', rl['selected_method'])
             tabular.metric('RL tabulaire', rl['method'] or 'Indisponible')
             neural.metric('Double DQN', dqn['method'] if dqn else 'Indisponible')
             actor.metric('PPO', ppo['method'] if ppo else 'Indisponible')
-            st.caption('Seule la méthode demandée a été lancée. Les agents restent en observation.')
+            if rl.get('mode') == 'ASSISTED':
+                if rl.get('fallback'):
+                    st.warning('Repli sur CP-SAT · ' + rl['fallback'])
+                else:
+                    st.caption('Méthode choisie par Double DQN. FQI et PPO en observation.')
+            else:
+                st.caption('Méthode choisie par le planificateur. Les agents restent en observation.')
             st.write('RL tabulaire · ' + rl['reason'])
             if rl.get('scores'):
                 st.caption(f"Décision {rl['stage']} · {rl['support']} observations par méthode · {rl['version']}")
@@ -245,7 +251,12 @@ def reoptimization() -> None:
         st.caption('Op\u00e9rations concern\u00e9es : ' + (', '.join(impacted) if impacted else 'aucune op\u00e9ration directement touch\u00e9e'))
     with panel():
         section_title('R\u00e9glages de calcul')
-        request = solver_controls('replan-')
+        modes = {'Observation': 'OBSERVATION', 'Manuel': 'MANUAL', 'Assisté par Double DQN': 'ASSISTED'}
+        mode = modes[st.radio('Mode de décision', list(modes), horizontal=True, key='rl-mode')]
+        if mode == 'ASSISTED':
+            st.info('Double DQN choisit la méthode. Repli sur CP-SAT. Validation humaine obligatoire.')
+        request = solver_controls('replan-', choose_method=mode != 'ASSISTED')
+        request['mode'] = mode
     if calculate:
         with st.spinner('Replanification avec pr\u00e9servation du pass\u00e9\u2026'):
             result = api('POST', f"/events/{event['id']}/replan", json=request)

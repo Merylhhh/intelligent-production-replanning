@@ -107,10 +107,24 @@ class Workflow:
         current = self.repo.current()
         previous = Plan.model_validate(current.plan) if current else None
         configuration = request.model_dump(mode='json')
-        if event:
-            configuration['rl'] = {**self._observe_rl(factory, current, previous, event),
-                                   'selected_method': request.method}
-        plan = generate(factory,request,previous)
+        assisted = request.mode == 'ASSISTED'
+        if assisted and not event:
+            raise ValueError('Assistance RL réservée à un événement confirmé.')
+        if event and request.mode != 'MANUAL':
+            advice = self._observe_rl(factory, current, previous, event)
+            if assisted:
+                agent = advice.get('dqn')
+                advice.update(mode=request.mode, fallback=None if agent else 'Double DQN indisponible ou hors périmètre.')
+                request = request.model_copy(update={'method': agent['method'] if agent else 'CP-SAT'})
+            configuration['rl'] = advice
+        plan = generate(factory, request, previous)
+        if assisted and request.method != 'CP-SAT' and plan.status not in ('FEASIBLE', 'OPTIMAL'):
+            advice['fallback'] = f'{request.method} : {plan.status}'
+            request = request.model_copy(update={'method': 'CP-SAT'})
+            plan = generate(factory, request, previous)
+        configuration['method'] = request.method
+        if 'rl' in configuration:
+            configuration['rl']['selected_method'] = request.method
         if request.method=='CP-SAT':
             from app.services.capabilities import record_solver_result
             record_solver_result(plan)

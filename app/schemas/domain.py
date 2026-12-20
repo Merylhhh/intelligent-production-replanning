@@ -186,6 +186,7 @@ class Weights(Contract):
 
 
 class SolveRequest(Contract):
+    mode: Literal["MANUAL", "OBSERVATION", "ASSISTED"] = "OBSERVATION"
     method: Literal["CP-SAT", "EDD", "ATC"] = "CP-SAT"
     seconds: float = Field(default=10, gt=0, le=300)
     weights: Weights = Field(default_factory=Weights)

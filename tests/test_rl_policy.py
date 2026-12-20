@@ -82,3 +82,37 @@ def test_shadow_selection_never_changes_requested_method(db, monkeypatch):
         assert flow.repo.current().id==ref['id']
         ref = flow.decide(proposal['id'], True, 'Checked')
         assert client.get(path+'/recommendation').status_code==409
+
+
+def test_assisted_decision_requires_approval(db, monkeypatch):
+    flow = Workflow(db)
+    flow.seed()
+    with pytest.raises(ValueError):
+        flow.propose(SolveRequest(mode='ASSISTED'))
+    ref = flow.propose(SolveRequest(method='EDD'))
+    flow.decide(ref['id'], True, 'Initial')
+    from app.schemas.domain import EventInput, Plan
+    event = flow.receive_event(EventInput(type='MACHINE_DOWN', resource_id='M2', time=11, duration=120))
+    req = SolveRequest(mode='ASSISTED')
+    import app.services.workflow as workflow
+    monkeypatch.setattr(workflow, 'shadow', lambda *_: {'method':'ATC'})
+    result = flow.propose(req, event['id'])
+    assert result['plan']['method'] == 'ATC' and result['state'] == 'PROPOSED'
+    assert flow.repo.current().id == ref['id']
+    original = workflow.generate
+    def fail_atc(factory, request, previous):
+        if request.method == 'ATC':
+            return Plan(method='ATC', status='MODEL_INVALID')
+        return original(factory, request, previous)
+    monkeypatch.setattr(workflow, 'generate', fail_atc)
+    retry = flow.propose(req, event['id'])
+    assert retry['configuration']['rl']['fallback'] == 'ATC : MODEL_INVALID'
+    assert retry['plan']['method'] == 'CP-SAT'
+    monkeypatch.setattr(workflow, 'shadow', lambda *_: None)
+    fallback = flow.propose(req, event['id'])
+    assert fallback['configuration']['rl']['fallback']
+    assert fallback['plan']['method'] == 'CP-SAT'
+    monkeypatch.setattr(flow, '_observe_rl', lambda *_: pytest.fail('Unexpected inference'))
+    manual = flow.propose(SolveRequest(mode='MANUAL', method='EDD'), event['id'])
+    assert 'rl' not in manual['configuration']
+    assert flow.repo.current().id == ref['id']
