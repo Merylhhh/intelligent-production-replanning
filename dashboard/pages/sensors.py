@@ -69,6 +69,52 @@ def _local_time(reading: dict) -> str:
     return _observed_at(reading).astimezone().strftime('%d/%m/%Y %H:%M:%S')
 
 
+def is_wokwi(reading: dict) -> bool:
+    source, reading_id = reading.get('source'), str(reading.get('id', ''))
+    return source == 'WOKWI' or (source == 'IMPORTED' and reading_id.startswith('wokwi-'))
+
+
+def wokwi_overview(twin: dict, status: dict, readings: list[dict]) -> None:
+    """Show one latest Wokwi observation per press, including direct MQTT and bridge data."""
+    limits = {stream['machine_id']: stream.get('config', {}).get('temperature_limit')
+              for stream in status.get('streams', []) if stream.get('source') in {'WOKWI', 'IMPORTED'}}
+    latest = {}
+    for reading in readings:
+        if not is_wokwi(reading):
+            continue
+        machine = reading.get('machine_id')
+        if machine and (machine not in latest or _observed_at(reading) > _observed_at(latest[machine])):
+            latest[machine] = reading
+    if not latest:
+        return
+    rows = []
+    for machine in twin.get('machines', []):
+        machine_id = machine['id']
+        reading = latest.get(machine_id)
+        if reading is None:
+            rows.append({'Machine': machine_id, 'État': 'Sans mesure Wokwi'})
+            continue
+        limit = limits.get(machine_id)
+        temperature = reading.get('temperature_c')
+        rows.append({
+            'Machine': machine_id,
+            'Heure': _local_time(reading),
+            'État': {True: 'En marche', False: 'Arrêt signalé', None: 'Indéterminé'}[reading.get('running')],
+            'Température (°C)': temperature,
+            'Seuil (°C)': limit,
+            'Seuil atteint': '—' if limit is None or temperature is None else 'Oui' if temperature >= limit else 'Non',
+            'Accélération X (m/s²)': reading.get('acceleration_x_m_s2'),
+            'Vibration (mm/s)': reading.get('vibration_mm_s'),
+            'Courant (A)': reading.get('current_a'),
+            'Cycle (s)': reading.get('cycle_time_s'),
+            'Pièces terminées': reading.get('produced_quantity'),
+            'Pièces/min': reading.get('pieces_per_min'),
+        })
+    with panel():
+        st.subheader('Dernière mesure Wokwi par machine')
+        st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
+
+
 def _plot_metric(title: str, field: str, unit: str, rows: list[dict], machine_ids: list[str],
                  thresholds: list[tuple[float, str, str, object]] | tuple = (), *, key: str,
                  ewma_key: str | None = None) -> None:
@@ -169,12 +215,12 @@ def sensors() -> None:
             st.markdown(f"**{item['alias']}** · <span style='color:{color};font-weight:700'>{label}</span>",unsafe_allow_html=True)
             st.caption(seen)
             if latest:
-                        current = latest.get('current_a')
-                        production = latest.get('pieces_per_min')
-                        current_text = f"{current:.1f} A" if current is not None else 'Courant : N/A'
-                        production_text = f"{production:.2f} pièce/min" if production is not None else 'Production : N/A'
-                        st.caption(f"{latest.get('temperature_c', '—')} °C · {latest.get('vibration_mm_s', '—')} mm/s · cycle {latest.get('cycle_time_s', '—')} s")
-                        st.caption(f"{current_text} · {production_text}")
+                current = latest.get('current_a')
+                production = latest.get('pieces_per_min')
+                current_text = f"{current:.1f} A" if current is not None else 'Courant : N/A'
+                production_text = f"{production:.2f} pièce/min" if production is not None else 'Production : N/A'
+                st.caption(f"{latest.get('temperature_c', '—')} °C · {latest.get('vibration_mm_s', '—')} mm/s · cycle {latest.get('cycle_time_s', '—')} s")
+                st.caption(f"{current_text} · {production_text}")
     if not status.get('wokwi_connected'):
         st.warning('Le consommateur MQTT est déconnecté. Il réessaiera automatiquement.' +
                    (f" Détail : {status['wokwi_error']}" if status.get('wokwi_error') else ''))
@@ -196,6 +242,7 @@ def sensors() -> None:
     for col, args in zip(columns, summary):
         with col:
             metric_card(*args)
+    wokwi_overview(twin, status, all_readings)
     tabs = st.tabs(['Acquisition et simulation','Mesures et EWMA','Alertes et politique','Import JSON'])
     with tabs[0],panel():
         machine = st.selectbox('Machine à simuler',[m['id'] for m in twin['machines']],key='sensor-machine')
@@ -343,6 +390,7 @@ def sensors() -> None:
                     'Accélération Z (m/s²)': value_or_na('acceleration_z_m_s2', 3),
                     'Accélération dynamique (m/s²)': value_or_na('accel_amplitude', 3),
                     'Courant (A)': value_or_na('current_a'),
+                    'Pièces terminées': value_or_na('produced_quantity', 0),
                     'Pièces/min': value_or_na('pieces_per_min', 3),
                     'En marche': 'Oui' if item.get('running') is True else 'Non' if item.get('running') is False else '—',
                     'Statut': f'{state} · {reason}' if state != '🟢 Normal' else state,

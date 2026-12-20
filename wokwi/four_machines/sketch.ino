@@ -22,7 +22,29 @@ const int SWITCH_PINS[] = {13, 14, 25, 27};
 const unsigned long INTERVAL_MS = SAMPLE_INTERVAL_MS;
 #ifdef PLAN_DRIVEN
 const int KNOWN_PINS[] = {32, 33, 26, 4};
-bool planReplayStarted = false;
+const int CURRENT_PINS[] = {34, 35, 36, 39};
+const int CYCLE_PINS[] = {2, 12, 15, 0};
+bool sampleReady = false;
+
+struct CycleContact {
+  bool closed = false;
+  uint32_t start = 0;
+  uint32_t activeMs = 0;
+  unsigned int count = 0;
+
+  void poll(int pin) {
+    bool pressed = digitalRead(pin) == LOW;
+    if (pressed == closed) return;
+    closed = pressed;
+    if (pressed) {
+      start = millis();
+    } else {
+      activeMs += millis() - start;
+      ++count;
+    }
+  }
+};
+CycleContact contacts[4];
 #endif
 
 WiFiClient wifi;
@@ -45,6 +67,8 @@ void setup() {
     pinMode(SWITCH_PINS[i], INPUT_PULLUP);
 #ifdef PLAN_DRIVEN
     pinMode(KNOWN_PINS[i], INPUT_PULLUP);
+    pinMode(CYCLE_PINS[i], INPUT_PULLUP);
+    pinMode(CURRENT_PINS[i], INPUT);
 #endif
     temperatures[i]->begin();
     TwoWire* bus = i < 2 ? &Wire : &secondBus;
@@ -67,12 +91,19 @@ void loop() {
   }
   mqtt.loop();
 #ifdef PLAN_DRIVEN
-  while (Serial.available()) if (Serial.read() == 'S') planReplayStarted = true;
-  if (!planReplayStarted) { delay(10); return; }
+  for (int i = 0; i < 4; ++i) contacts[i].poll(CYCLE_PINS[i]);
+  while (Serial.available()) {
+    int command = Serial.read();
+    if (command == 'S' || command == 'N') sampleReady = true;
+  }
+  if (!sampleReady) { delay(1); return; }
 #endif
   if (!firstSample && millis() - previous < INTERVAL_MS) { delay(10); return; }
   firstSample = false;
   previous = millis();
+#ifdef PLAN_DRIVEN
+  sampleReady = false;
+#endif
   for (int i = 0; i < 4; i++) {
     temperatures[i]->requestTemperatures();
     float temp = temperatures[i]->getTempCByIndex(0);
@@ -86,19 +117,36 @@ void loop() {
 #else
     const char* runningValue = running ? "true" : "false";
 #endif
-    char payload[240];
+    char payload[384];
     float vibration = 2.0f;
     if (imuReady[i]) {
       sensors_event_t acceleration, rotation, sensorTemp;
       imus[i].getEvent(&acceleration, &rotation, &sensorTemp);
 #ifdef PLAN_DRIVEN
+      // Virtual drive-current transducer on ADC1, and peak acceleration
+      // of a single sinusoid. Remove the static gravity component on Z.
+      float amps = analogRead(CURRENT_PINS[i]) * CURRENT_FULL_SCALE_A / 4095.0f;
+      float x = acceleration.acceleration.x, y = acceleration.acceleration.y;
+      float z = acceleration.acceleration.z - SENSORS_GRAVITY_STANDARD;
+      float velocity = 1000.0f * sqrtf(x*x + y*y + z*z) / (2 * PI * VIBRATION_HZ * sqrtf(2));
+      CycleContact &contact = contacts[i];
+      char cycle[24] = "null";
+      if (contact.count) {
+        snprintf(cycle, sizeof(cycle), "%.2f", contact.activeMs / (float)(contact.count * PULSE_MS_PER_SECOND));
+      }
+      snprintf(payload, sizeof(payload),
+               "{\"sample_index\":%lu,\"temperature_c\":%.2f,\"acceleration_x_m_s2\":%.3f,"
+               "\"acceleration_y_m_s2\":%.3f,\"acceleration_z_m_s2\":%.3f,\"running\":%s,"
+               "\"vibration_mm_s\":%.3f,\"current_a\":%.3f,\"cycle_time_s\":%s,\"produced_quantity\":%u}",
+               sampleIndex, temp, x, y, acceleration.acceleration.z, runningValue,
+               velocity, amps, cycle, contact.count);
+#else
+      // Legacy scenario vibration is an illustrative severity, not a physical
+      // conversion from acceleration to velocity.
+      vibration = 2.0f + fabsf(acceleration.acceleration.x) * 40.0f;
       snprintf(payload, sizeof(payload), "{\"sample_index\":%lu,\"temperature_c\":%.2f,\"acceleration_x_m_s2\":%.3f,\"acceleration_y_m_s2\":%.3f,\"acceleration_z_m_s2\":%.3f,\"running\":%s}",
                sampleIndex, temp, acceleration.acceleration.x, acceleration.acceleration.y,
                acceleration.acceleration.z, runningValue);
-#else
-      // Synthetic vibration severity derived from the Wokwi acceleration control;
-      // this is a simulation scale, not a physical conversion from m/s² to mm/s.
-      vibration = 2.0f + fabsf(acceleration.acceleration.x) * 40.0f;
 #endif
     } else {
 #ifdef PLAN_DRIVEN
@@ -121,6 +169,9 @@ void loop() {
     } else { Serial.print(MACHINE_IDS[i]); Serial.println(": publish failed"); }
     mqtt.loop();
   }
+#ifdef PLAN_DRIVEN
+  for (auto &contact : contacts) contact = CycleContact{};
+#endif
   Serial.print("SAMPLE_END:"); Serial.println(sampleIndex);
   sampleIndex++;
 }

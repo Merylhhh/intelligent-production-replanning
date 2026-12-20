@@ -27,7 +27,18 @@ Swagger : `/docs`. Routes metier prefixees par `/api`.
 | POST | /diagnostics/cp-sat | Test natif sans modifier l’usine |
 | POST | /telemetry/simulate, /telemetry/ingest | Génération/ingestion réellement persistée |
 | GET | /telemetry/readings, /telemetry/status, /telemetry/alerts | Mesures, sources et preuves de détection |
+| GET | /telemetry/alerts/{alert_id}/review | Durée et impact d’un arrêt, comparaison EDD et ATC sans écriture |
 | POST | /telemetry/alerts/{alert_id}/event | Confirmation explicite et idempotente d’événement |
+
+Pour une alerte `SENSOR_STOP` en attente, appeler d'abord `GET /telemetry/alerts/{alert_id}/review`.
+Le paramètre facultatif `duration_minutes` permet de tester une autre durée entière entre
+`policy.stop_review.minimum_minutes` et `maximum_minutes`. Une durée incompatible renvoie HTTP 422.
+Le champ `comparisons` contient les KPI des méthodes valides lorsqu’un planning à jour est touché.
+
+Pour confirmer, transmettre uniquement `duration_minutes` et `review_id` de `policy.stop_review`
+dans le corps JSON du POST. Un aperçu manquant ou périmé renvoie HTTP 409. Relire l’aperçu
+et demander une nouvelle confirmation humaine. Une répétition après création renvoie
+l’événement existant. Le POST pour les alertes thermiques reste sans corps.
 
 Depuis la migration 0002, `/health` vérifie aussi la version du schéma et retourne
 503 avec `migration_required` si une mise à niveau est nécessaire. Les alertes

@@ -21,9 +21,18 @@ class Reading(Contract):
     cycle_time_s: float | None = Field(default=None,ge=0,le=86400,allow_inf_nan=False)
     current_a: float | None = Field(default=None,ge=0,le=1000,allow_inf_nan=False)
     pieces_per_min: float | None = Field(default=None,ge=0,le=100000,allow_inf_nan=False)
+    produced_quantity: int | None = Field(default=None,ge=0,le=1000000,strict=True)
     running: bool | None = None
     fault_label: Literal['normal','thermique','vibration','arret'] | None = Field(default=None, exclude=True)
     fault_id: str | None = Field(default=None, max_length=100, exclude=True)
+
+    @model_validator(mode='after')
+    def consistent_cycle(self):
+        if self.produced_quantity == 0 and self.cycle_time_s not in (None, 0):
+            raise ValueError('Aucun cycle termine pour cette mesure.')
+        if self.running is False and self.produced_quantity not in (None, 0):
+            raise ValueError('Production impossible pendant un arret.')
+        return self
 
 
 class MonitorConfig(Contract):
@@ -58,6 +67,11 @@ def with_acceleration_amplitude(reading: Reading) -> Reading:
     amplitude = (sqrt(axes[0] ** 2 + axes[1] ** 2 + (axes[2] - 9.81) ** 2)
                  if all(value is not None for value in axes) else None)
     return reading.model_copy(update={"accel_amplitude": amplitude})
+
+
+class StopConfirmation(Contract):
+    duration_minutes: int = Field(ge=1, le=1000000, strict=True)
+    review_id: str = Field(pattern=r'^[0-9a-f]{64}$')
 
 
 class SensorSimulation(Contract):

@@ -13,7 +13,7 @@ from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.run_plan_driven_wokwi import check_api_version
+from scripts.run_plan_driven_wokwi import add_replay_arguments, check_api_version, parse_faults, run_replay
 
 LOGS = ROOT / 'outputs' / 'wokwi-launch'
 
@@ -27,7 +27,7 @@ def available_port():
 def compatible_api(url):
     try:
         with httpx.Client(base_url=url + '/api/', timeout=3, trust_env=False) as client:
-            check_api_version(client)
+            check_api_version(client, require_stop_review=True)
             response = client.get('health')
             response.raise_for_status()
             return response.json().get('status') == 'ok'
@@ -65,7 +65,39 @@ def dashboard_ready(port):
 def start_existing_database():
     # Only start the known project container, if it already exists. Never create,
     # reset or seed a database here; an independently managed DB also works.
+    from sqlalchemy import create_engine, text
+    from app.config import load_settings
+
+    def database_ready():
+        try:
+            engine = create_engine(load_settings().database_url, hide_parameters=True,
+                                   connect_args={'connect_timeout': 2})
+            try:
+                with engine.connect() as connection:
+                    connection.execute(text('SELECT 1'))
+                return True
+            finally:
+                engine.dispose()
+        except Exception:
+            return False
+
+    if database_ready():
+        return True
     try:
+        if os.name == 'nt':
+            ready = subprocess.run(['docker', 'info', '--format', '{{.ServerVersion}}'],
+                                   capture_output=True, timeout=5).returncode == 0
+            desktop = Path(os.environ.get('ProgramFiles', r'C:\Program Files')) / 'Docker/Docker/Docker Desktop.exe'
+            if not ready and desktop.is_file():
+                print('Demarrage de Docker Desktop ; patienter...', flush=True)
+                subprocess.Popen([str(desktop)], creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                deadline = time.monotonic() + 90
+                while time.monotonic() < deadline:
+                    if subprocess.run(['docker', 'info', '--format', '{{.ServerVersion}}'],
+                                      capture_output=True, timeout=5).returncode == 0:
+                        break
+                    time.sleep(2)
         result = subprocess.run(['docker', 'inspect', '--format', '{{.State.Running}}', 'production-replanning-db'],
                                 capture_output=True, text=True, timeout=10)
         if result.returncode == 0 and result.stdout.strip() == 'false':
@@ -74,22 +106,29 @@ def start_existing_database():
             print('Conteneur PostgreSQL demarre.', flush=True)
     except (OSError, subprocess.SubprocessError):
         pass
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if database_ready():
+            return True
+        time.sleep(1)
+    return False
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--minutes', type=int, default=4, help='Minutes simulees, de 1 a 12')
+    add_replay_arguments(parser, default_minutes=4)
     parser.add_argument('--no-browser', action='store_true')
     args = parser.parse_args()
-    if not 1 <= args.minutes <= 12:
-        parser.error('Choisir entre 1 et 12 minutes simulees.')
+    faults = parse_faults(parser, args)
     if not (os.environ.get('WOKWI_CLI_TOKEN') or dotenv_values(ROOT / '.env').get('WOKWI_CLI_TOKEN')):
         print('WOKWI_CLI_TOKEN manquant dans .env ou dans l environnement.', file=sys.stderr)
         return 2
     if not (ROOT / 'outputs/wokwi-tools/wokwi-cli.exe').is_file():
         print('Wokwi CLI manquant dans outputs/wokwi-tools.', file=sys.stderr)
         return 2
-    start_existing_database()
+    if not start_existing_database():
+        print('PostgreSQL indisponible. Verifier Docker Desktop et le conteneur production-replanning-db.', file=sys.stderr)
+        return 2
     api = 'http://127.0.0.1:8000'
     if not compatible_api(api):
         api = 'http://127.0.0.1:18080'
@@ -124,16 +163,11 @@ def main():
     print(f'Dashboard : {dashboard}', flush=True)
     if not args.no_browser:
         webbrowser.open(dashboard)
-    remaining = args.minutes
-    while remaining:
-        batch = min(2, remaining)
-        print(f'Session Wokwi : {batch} minute(s) simulee(s), {remaining} restante(s).', flush=True)
-        result = subprocess.run([sys.executable, str(ROOT / 'scripts/run_plan_driven_wokwi.py'),
-                                 '--api', api + '/api', '--minutes', str(batch)], cwd=ROOT)
-        if result.returncode:
-            print('Simulation interrompue. Verifier les messages ci-dessus avant de relancer.', file=sys.stderr)
-            return result.returncode
-        remaining -= batch
+    code = run_replay(api + '/api', args.minutes, faults=faults, seed=args.seed,
+                      policy_mode=args.policy_mode)
+    if code:
+        print('Simulation interrompue. Verifier les messages ci-dessus avant de relancer.', file=sys.stderr)
+        return code
     print('Simulation terminee. Consultez les mesures dans le dashboard.', flush=True)
     return 0
 

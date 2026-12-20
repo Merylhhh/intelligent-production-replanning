@@ -98,8 +98,10 @@ Il ne change pas directement l'horloge de production. Un horizon atteint bloque
 l'ingestion ; les messages trop rapprochés et les messages MQTT retenus sont ignorés.
 Les messages perdus pendant une déconnexion ne sont pas remis en file.
 
-Le connecteur accepte aussi `vibration_mm_s`, `current_a` et `running` si une
-source appropriée les fournit. Ne pas confondre accélération et vitesse vibratoire.
+Le connecteur accepte aussi `vibration_mm_s`, `current_a`, `running`, `cycle_time_s`
+et `produced_quantity` si la source les fournit. Le [replay des quatre presses](PLAN-DRIVEN-WOKWI.md)
+utilise ces champs et les trois axes d'accélération. Le cycle moyen est vide
+lorsqu'aucune pièce ne se termine pendant la minute.
 L'application stocke et affiche vibration et courant ; elle ne dispose pas encore
 de détecteur vibratoire ou électrique. Les indicateurs de planning, comme le retard
 et l'utilisation des machines, sont calculés à partir du planning, pas des capteurs.

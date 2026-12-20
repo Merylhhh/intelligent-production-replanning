@@ -100,10 +100,9 @@ affichés ; aucun modèle multi-capteurs ou détecteur vibratoire n’est revend
 | Référence déjà obsolète | Décision différée | Recalculer et accepter une référence avant un nouvel événement |
 | Mesure antérieure à l’horloge | Historique uniquement | Événement antidaté interdit |
 
-Les durées sont des estimations de politique : 120 minutes pour un arrêt, 15 minutes
-pour une précaution thermique, configurables avant le premier point du flux.
-Une dérive EWMA ne prouve pas une panne ; le bouton de confirmation reconnaît cette
-indisponibilité estimée. L’historique relie mesure → alerte → événement → proposition → décision.
+La durée initiale est de 120 minutes pour un arrêt et de 15 minutes pour une précaution
+thermique. Ces valeurs sont configurables avant le premier point du flux.
+Une dérive EWMA ne prouve pas une panne. L’historique relie mesure → alerte → événement → proposition → décision.
 
 REVIEW est le mode par défaut. AUTO_STOP ne peut créer qu’un événement, jamais accepter
 un planning. Même après création automatique d’un événement, le plan appliqué reste
@@ -113,6 +112,32 @@ la référence précédente jusqu’à une décision explicite d’acceptation. 
 L’horloge industrielle avance lors de l’événement. L’heure de la dernière observation
 ne fait pas avancer silencieusement toute la production. Les observations et les
 indisponibilités déclarées sont deux états distincts et traçables.
+
+## Examiner un arrêt
+
+1. Dans **Sources et capteurs simulés**, choisir la presse puis **Alertes et politique**.
+2. Activer **Examiner l’arrêt** sur une alerte en attente. Vérifier qu’il y a bien une
+   panne. Une presse sans travail peut aussi être à l’arrêt.
+3. Vérifier la durée et les opérations touchées. Si la référence est à jour et qu’une
+   opération est touchée, comparer le retard, la fin de production, la stabilité et les
+   livraisons pour EDD et ATC. Ces calculs en mémoire ne créent aucune version.
+4. Pour enregistrer cette indisponibilité, cocher la confirmation puis cliquer sur
+   **Créer l’événement depuis cette alerte**. Ouvrir **Replanification intelligente**
+   pour calculer une proposition et la soumettre à validation.
+
+Pour M2 arrêtée à la minute 11 et en marche à la minute 12, le créneau proposé est
+`[11, 12)`, soit une minute. Le serveur cherche le premier `running=true` qui suit
+l’arrêt sur la même machine et la même source. Un état absent ne marque aucune reprise.
+Le flux `IMPORTED` regroupe les imports manuels et Wokwi. Éviter de mélanger ces deux
+origines sur une même machine pendant le scénario.
+
+En supposant un arrêt continu, le dernier signal d’arrêt inclus fixe la durée minimale.
+La première reprise fixe la durée maximale. Si les mesures sont espacées, le planificateur
+peut ajuster la durée entre ces bornes. Sans reprise, l’estimation reste modifiable
+dans l’horizon de production. Un changement des bornes, du planning ou de la révision
+impose de revoir la décision. L’estimation initiale et les observations utilisées
+sont conservées avec l’événement. Un événement déjà créé, y compris en mode
+`AUTO_STOP`, conserve sa durée d’origine.
 
 ## Scénario conseillé dans l’interface
 
@@ -140,6 +165,7 @@ Une observation historique ou sans impact n’impose pas de replanification.
 | GET /api/telemetry/readings | Dernières mesures chronologiques, filtre machine, limite 1000 |
 | GET /api/telemetry/status | Comptages par source et état des flux |
 | GET /api/telemetry/alerts | Alertes, preuves, politique et liens événement |
+| GET /api/telemetry/alerts/{id}/review | Examiner un arrêt et son impact avant confirmation |
 | POST /api/telemetry/alerts/{id}/event | Confirmer un événement, réévaluation et idempotence |
 | GET /api/capabilities | Capacités implémentées/futures, matériel absent, état CP-SAT |
 | POST /api/diagnostics/cp-sat | Vérifier le solveur sur un cas synthétique, sans persistance |

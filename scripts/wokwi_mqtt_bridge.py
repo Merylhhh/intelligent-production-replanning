@@ -38,10 +38,10 @@ def reading_payload(raw, machine, twin, minute, reading_id, policy_mode='AUTO_ST
     if len(raw) > 1024:
         raise ValueError('Message trop volumineux')
     data = json.loads(raw)
-    permitted = {'temperature_c', 'vibration_mm_s', 'current_a', 'running',
+    permitted = {'temperature_c', 'vibration_mm_s', 'current_a', 'running', 'cycle_time_s', 'produced_quantity',
                  'acceleration_x_m_s2', 'acceleration_y_m_s2', 'acceleration_z_m_s2'}
     if not isinstance(data, dict) or 'temperature_c' not in data or set(data) - permitted:
-        raise ValueError('Temperature obligatoire ; champs supplementaires : acceleration, vibration, courant, etat')
+        raise ValueError('Temperature manquante ou champ de mesure inconnu')
     value = data['temperature_c']
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not -50 <= value <= 125:
         raise ValueError('Temperature invalide pour le capteur simule')
@@ -57,6 +57,15 @@ def reading_payload(raw, machine, twin, minute, reading_id, policy_mode='AUTO_ST
             raise ValueError(f'Mesure invalide : {name}')
     if data.get('running') is not None and not isinstance(data['running'], bool):
         raise ValueError('Etat running : true, false ou null attendu')
+    quantity = data.get('produced_quantity')
+    cycle = data.get('cycle_time_s')
+    if quantity is not None and (type(quantity) is not int or not 0 <= quantity <= 1000000):
+        raise ValueError('Quantite produite invalide')
+    if cycle is not None and (isinstance(cycle, bool) or not isinstance(cycle, (int, float))
+                              or not 0 < cycle <= 86400 or quantity == 0):
+        raise ValueError('Duree de cycle invalide')
+    if data.get('running') is False and (quantity or cycle is not None):
+        raise ValueError('Production impossible pendant un arret')
     if minute > twin['horizon']:
         raise ValueError('Horizon de simulation atteint')
     timestamp = datetime.fromisoformat(twin['origin']) + timedelta(minutes=minute)

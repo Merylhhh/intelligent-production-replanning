@@ -18,6 +18,22 @@ def initialize(db):
     return flow,factory,initial
 
 
+def test_wokwi_cycle_and_drive_measurements_survive_jsonb(db):
+    from scripts.wokwi_mqtt_bridge import reading_payload
+    flow, _, initial = initialize(db)
+    service = TelemetryService(db)
+    raw = (b'{"temperature_c":60,"running":true,"current_a":7.92,'
+           b'"vibration_mm_s":2.834,"produced_quantity":1,"cycle_time_s":44.32}')
+    batch = IngestRequest.model_validate(reading_payload(raw, 'M2', flow.twin(), 17, 'wokwi-cycle'))
+    assert service.ingest(batch)['created'] == 1
+    assert service.ingest(batch)['duplicates'] == 1
+    db.expire_all()
+    row, = service.readings('M2')
+    assert (row['current_a'], row['vibration_mm_s'], row['produced_quantity'], row['cycle_time_s']) == (
+        7.92, 2.834, 1, 44.32)
+    assert flow.repo.current().id == initial['id']
+
+
 def test_ingestion_storage_ewma_review_and_confirmation(db):
     flow,factory,initial=initialize(db)
     service=TelemetryService(db)

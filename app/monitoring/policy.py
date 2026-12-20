@@ -4,10 +4,14 @@ from app.schemas.telemetry import MonitorConfig
 
 
 def assess(alert: dict, factory: Factory, plan: Plan | None, config: MonitorConfig,
-           *, reference_stale: bool) -> dict:
+           *, reference_stale: bool, stop_duration: int | None = None) -> dict:
     kind = alert['type']
     stopped = kind=='SENSOR_STOP'
     duration = config.stop_minutes if stopped else config.precaution_minutes
+    if stopped and stop_duration is not None:
+        if stop_duration < 1:
+            raise ValueError('Durée d’arrêt invalide.')
+        duration = stop_duration
     event_type = 'MACHINE_DOWN' if stopped else 'MACHINE_DELAY'
     start = alert['time']
     impacted = [t.operation_id for t in plan.tasks if t.machine_id==alert['resource_id']
