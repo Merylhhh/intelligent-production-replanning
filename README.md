@@ -110,6 +110,60 @@ $pgBin = 'C:\Program Files\PostgreSQL\18\bin'
 References : [createuser](https://www.postgresql.org/docs/current/app-createuser.html),
 [createdb](https://www.postgresql.org/docs/current/app-createdb.html).
 
+### Lancer avec Docker Compose
+
+Docker est une option pour lancer le backend, Streamlit et PostgreSQL ensemble.
+Cette configuration crée un volume Docker nommé et stable pour PostgreSQL. Elle
+utilise le port hôte `5433` afin de ne pas entrer en conflit avec le service
+PostgreSQL local `5432`. La base Windows existante et ses données ne sont jamais
+remplacées par `docker compose up`.
+
+Installer Docker Desktop, démarrer son moteur, puis créer une configuration
+séparée. Remplacer le mot de passe d'exemple par une longue valeur aléatoire
+composée uniquement de caractères URL-safe (lettres, chiffres, `_` et `-`) :
+
+```powershell
+Copy-Item .env.docker.example .env.docker
+notepad .env.docker
+docker compose --env-file .env.docker up -d --build
+docker compose --env-file .env.docker ps
+```
+
+Frontend : http://localhost:8501 ; API : http://localhost:8000/docs. Au premier
+démarrage, Compose initialise le volume, applique les migrations Alembic et
+exécute le seed idempotent. PostgreSQL 18 monte son volume à
+`/var/lib/postgresql`, conformément à la [documentation de l'image officielle](https://hub.docker.com/_/postgres).
+Le volume nommé `intelligent-production-replanning-postgres-data` conserve les
+données après arrêt, redémarrage ou recréation des conteneurs :
+
+```powershell
+docker compose --env-file .env.docker stop
+docker compose --env-file .env.docker up -d
+```
+
+Ne pas utiliser `docker compose down -v` : `-v` supprime le volume et donc la
+base Docker. `docker compose down` sans `-v` conserve le volume.
+
+#### Copier les données locales dans une nouvelle base Docker
+
+Créer d'abord une sauvegarde de la base locale avec `scripts/backup_database.py`.
+Pour importer cette archive dans un **nouveau volume Docker vide**, initialiser
+uniquement PostgreSQL, copier l'archive puis la restaurer avant de démarrer le
+backend (ses migrations et son seed) :
+
+```powershell
+docker compose --env-file .env.docker up -d postgres
+docker compose --env-file .env.docker cp backups\production_replanning-AAAAmmjj-HHMMSS.dump postgres:/tmp/import.dump
+docker compose --env-file .env.docker exec -T postgres sh -c 'pg_restore --exit-on-error --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB" /tmp/import.dump'
+docker compose --env-file .env.docker exec -T postgres rm -f /tmp/import.dump
+docker compose --env-file .env.docker up -d --build backend frontend
+```
+
+Cette séquence n'est prévue que pour un volume neuf. Ne pas restaurer directement
+dans une base Docker existante ; utiliser `scripts/restore_database.py` avec un
+nom de base cible nouveau et faire vérifier la procédure avant de reconfigurer
+un service existant. La base Windows reste disponible comme copie d'origine.
+
 ### Configuration locale
 
 ```powershell

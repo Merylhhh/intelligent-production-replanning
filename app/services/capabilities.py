@@ -2,7 +2,7 @@
 from datetime import datetime,timezone
 from importlib.metadata import version,PackageNotFoundError
 
-SCHEMA_REVISION = '0003'
+SCHEMA_REVISION = '0004'
 _solver_check: dict = {'state':'NOT_CHECKED','reason':'Pas encore verifie dans ce processus backend.'}
 
 
