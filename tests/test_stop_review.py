@@ -121,3 +121,28 @@ def test_stop_at_horizon_cannot_create_block(scenario):
     assert preview['policy']['status'] == 'OUTSIDE_HORIZON'
     assert not preview['comparisons']
     assert client.post(path+'/event', json=confirmation(preview)).status_code == 409
+
+
+def test_m2_assisted_vs_cpsat_on_same_revision(scenario, db):
+    from scripts.validate_rl_wokwi import compare
+    from app.schemas.domain import Plan
+    from app.validation.plans import validate_plan
+    client, flow, signal = scenario
+    previous = flow.repo.current()
+    for minute in range(1,12):
+        alerts = ingest(client, *(signal(minute, (machine,minute)!=('M2',11), machine)
+                                  for machine in ('M1','M2','M3','M4')))
+    alert, = [a for a in alerts if a['type']=='SENSOR_STOP']
+    path = f"/api/telemetry/alerts/{alert['id']}"
+    review = client.get(path+'/review').json()
+    event = client.post(path+'/event', json=confirmation(review)).json()
+    client.base_url = 'http://testserver/api/'
+    proposal, baseline = compare(client, event['event_id'])
+    assert proposal['configuration']['rl']['dqn']['method'] == proposal['plan']['method']
+    assert baseline['plan']['method'] == 'CP-SAT'
+    for row in (proposal, baseline):
+        assert not validate_plan(flow.repo.load(), Plan.model_validate(row['plan']), Plan.model_validate(previous.plan))
+    assert flow.decide(baseline['id'], False, 'Comparison only')['state'] == 'REJECTED'
+    flow.decide(proposal['id'], True, 'Test planner')
+    db.expire_all()
+    assert flow.repo.current().id == proposal['id']
