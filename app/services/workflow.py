@@ -12,6 +12,7 @@ from app.validation.plans import validate_plan
 from app.kpis.metrics import calculate, compare_tasks
 from app.rl.selector import recommend, observe
 from app.rl.dqn import shadow
+from app.rl.ppo import shadow as ppo_shadow
 
 
 class ConflictError(ValueError):
@@ -83,7 +84,7 @@ class Workflow:
         stage = sum(p['time']//1440 == incident.time//1440 for p in resolved)
         advice = recommend(stage, factory, previous, incident)
         obs = advice.get('observation') or observe(factory, previous, incident)
-        return {**context, **advice, 'dqn': shadow(stage, obs)}
+        return {**context, **advice, 'dqn': shadow(stage, obs), 'ppo': ppo_shadow(stage, obs)}
 
     def recommendation(self, event_id: str) -> dict:
         self.repo.lock()
