@@ -108,7 +108,7 @@ Lors du redémarrage final, le backend s'est connecté à HiveMQ et a reçu le S
 
 ## Cadence Wokwi accélérée
 
-Le sketch navigateur envoie maintenant une mesure par machine chaque seconde, après cinq secondes de valeurs normales puis dix secondes de panne. Les délais utilisés par l'application sont dans `config/wokwi.toml` : `mqtt.message_interval_seconds=1`, `stream.ui_refresh_seconds=2`, `stream.stale_after_seconds=5`, `thresholds.confirm_samples=3` et `thresholds.clear_samples=3`. La page lit ces paramètres pour actualiser le fragment à 2 secondes et affiche ce rythme; le backend marque **Pas de données** au-delà de cinq secondes depuis la dernière mesure.
+Le sketch navigateur envoie maintenant une mesure par machine chaque seconde, après cinq secondes de valeurs normales puis dix secondes de panne. Les délais utilisés par l'application sont dans `config/wokwi.toml` : `mqtt.message_interval_seconds=1`, `stream.ui_refresh_seconds=2`, `stream.stale_after_seconds=5`, `thresholds.confirm_samples=3` et `thresholds.clear_samples=3`. Le suivi en direct est désactivé à l’ouverture. Activez **Suivi en direct des machines** pour mettre à jour uniquement l’état MQTT et les cartes Wokwi toutes les deux secondes. Une carte indique **Sans signal récent** au-delà de cinq secondes. La collecte continue indépendamment de cet affichage.
 
 Le détecteur confirme chaque métrique sur trois mesures consécutives. Il maintient une seule alerte ouverte pour un épisode, puis la ferme après trois mesures normales consécutives. Pour la dérive thermique progressive, le compteur commence lorsque la mesure dépasse le seuil de 85 °C ou que l’EWMA confirme la hausse; selon la vitesse de montée, les trois mesures confirmatrices peuvent donc survenir après le début des dix secondes de panne. Les alertes créent les événements capteur, sans appliquer de planning; replanification et validation humaine restent nécessaires.
 
@@ -128,9 +128,9 @@ Le script lit la `DATABASE_URL` de `.env` dans une transaction PostgreSQL `READ 
 
 ## Tableau des mesures dans le tableau de bord
 
-Dans « Sources et capteurs simulés » → « Mesures et EWMA », les graphiques et le tableau utilisent les mêmes filtres : source (WOKWI par défaut), machine (Toutes) et fenêtre (3 minutes par défaut, 1 min, 10 min, 1 h ou Tout). Les lignes sont triées par horodatage d’observation décroissant; seules les colonnes métier lisibles sont présentées. Les anomalies (température au seuil configuré ou supérieur, vibration au-dessus du seuil, ou machine arrêtée) sont signalées par texte/icône et fond rouge clair; les températures proches du seuil sont indiquées en orange.
+Dans **Sources et capteurs → Mesures et EWMA**, la source initiale dépend des données disponibles. Le filtre WOKWI inclut les captures du connecteur enregistrées sous IMPORTED avec un identifiant wokwi-. La fenêtre de trois minutes se termine à la mesure la plus récente de la sélection. Choisissez **Tout** pour comparer des périodes éloignées. L’historique chargé contient au maximum les 10 000 dernières mesures.
 
-Le tableau présente 50 mesures par page, conserve ses filtres et son numéro de page lors de l’actualisation automatique configurée (2 s par défaut), indique le nombre affiché et permet d’exporter en CSV les lignes filtrées. Quatre cartes donnent la dernière mesure disponible par machine pour la source sélectionnée. Ces changements ne touchent pas aux données PostgreSQL.
+Cliquez sur **Actualiser** pour relire l’historique et les alertes. Le suivi en direct laisse les filtres, les graphiques et les formulaires de confirmation en place. Le tableau affiche 50 lignes par page. **Afficher toutes les colonnes** donne accès au détail. Le CSV contient toutes les colonnes des mesures filtrées.
 
 ## Générateur local de secours
 
@@ -172,7 +172,7 @@ Dans `config/wokwi.toml`, les nouveaux seuils sont `current_high_a=16`, `current
 | Accélération dynamique | > 3 m/s² | 2 échantillons |
 | Production basse | < 1,5 pièce/min et machine en marche | 2 échantillons |
 
-La page des capteurs affiche six graphiques (température, vibration, accélération dynamique, courant, cycle et production) avec les filtres source/machine/fenêtre communs; les points qui dépassent leurs seuils sont rouges. Le tableau conserve les colonnes antérieures et ajoute les trois axes, l’amplitude, le courant et les pièces/min; les champs anciens absents apparaissent `N/A`. Les cartes machine affichent aussi courant et production.
+Le menu **Indicateur** propose température, vibration, accélération dynamique, courant, cycle et production. Chaque couleur identifie une machine. Les points rouges dépassent un seuil ou atteignent la limite thermique. Activez les courbes EWMA disponibles dans la légende. Une valeur absente apparaît sous la forme N/A.
 
 Pour exporter le dataset PostgreSQL en CSV :
 
