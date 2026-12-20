@@ -18,7 +18,7 @@ class Reading(Contract):
     acceleration_z_m_s2: float | None = Field(default=None,ge=-200,le=200,allow_inf_nan=False)
     accel_amplitude: float | None = Field(default=None,ge=0,le=400,allow_inf_nan=False)
     vibration_mm_s: float | None = Field(default=None,ge=0,le=100,allow_inf_nan=False)
-    cycle_time_s: float | None = Field(default=None,ge=0,le=86400,allow_inf_nan=False)
+    cycle_time_s: float | None = Field(default=None,ge=0,le=86400,allow_inf_nan=False,strict=True)
     current_a: float | None = Field(default=None,ge=0,le=1000,allow_inf_nan=False)
     pieces_per_min: float | None = Field(default=None,ge=0,le=100000,allow_inf_nan=False)
     produced_quantity: int | None = Field(default=None,ge=0,le=1000000,strict=True)
@@ -28,6 +28,8 @@ class Reading(Contract):
 
     @model_validator(mode='after')
     def consistent_cycle(self):
+        if self.produced_quantity and self.cycle_time_s == 0:
+            raise ValueError('Cycle nul incompatible avec une production positive.')
         if self.produced_quantity == 0 and self.cycle_time_s not in (None, 0):
             raise ValueError('Aucun cycle termine pour cette mesure.')
         if self.running is False and self.produced_quantity not in (None, 0):

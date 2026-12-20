@@ -310,7 +310,7 @@ def test_sensor_series_and_control_limits_render(ui_backend):
     assert list(page.dataframe[0].value.columns)==[
         'Heure','Machine','Source','Température (°C)','Vibration (mm/s)','Cycle (s)',
         'Accélération X (m/s²)','Accélération Y (m/s²)','Accélération Z (m/s²)',
-        'Accélération dynamique (m/s²)','Courant (A)','Pièces/min','En marche','Statut']
+        'Accélération dynamique (m/s²)','Courant (A)','Pièces terminées','Pièces/min','En marche','Statut']
     assert page.dataframe[0].value['Heure'].tolist()==sorted(
         page.dataframe[0].value['Heure'].tolist(),reverse=True)
 
