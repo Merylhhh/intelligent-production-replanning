@@ -31,7 +31,8 @@ def solve_cp_sat(factory: Factory, request: SolveRequest, previous: Plan | None 
                 explanation=[explanation])
 
 
-def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None = None) -> Plan:
+def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None = None,
+                  *, deterministic_limit: float | None = None) -> Plan:
     from ortools.sat.python import cp_model
     started = perf_counter()
     model = cp_model.CpModel()
@@ -104,6 +105,8 @@ def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None
     model.minimize(sum(terms) + request.weights.makespan * makespan)
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = request.seconds
+    if deterministic_limit is not None:
+        solver.parameters.max_deterministic_time = deterministic_limit
     solver.parameters.num_search_workers = 1
     solver.parameters.random_seed = 42
     status = solver.solve(model)
