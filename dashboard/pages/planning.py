@@ -8,6 +8,27 @@ from dashboard.components.design import page_header,panel,empty_state,label,flas
 from dashboard.components.presentation import version_name,change_rows,mean_utilization
 
 
+def recommendation_card(event, twin, advice, mode):
+    agent = advice.get('dqn')
+    payload = event['payload']
+    affected = set(event['analysis'].get('affected_operations', []))
+    orders = sorted({op['order_id'] for op in twin['operations'] if op['id'] in affected})
+    st.markdown('**Double DQN · aide à la décision**')
+    st.write(f"{label(payload['type'])} · {payload.get('resource_id') or 'Commande'} · "
+             f"minute {payload['time']} · durée estimée {payload.get('duration', 0)} min")
+    st.write(f"Commandes touchées ({len(orders)}) · {', '.join(orders) or 'Aucune'}")
+    if agent:
+        st.info('Méthode recommandée · ' + agent['method'])
+        st.caption(f"{agent['version']} · meilleur score estimé de la décision · " +
+                   ' / '.join(f'{k} {v:.2f}' for k,v in agent['scores'].items()))
+        st.caption('Scores appris en simulation. Le gain réel reste à vérifier.')
+    elif mode == 'ASSISTED':
+        st.warning('Double DQN indisponible ou hors périmètre. Repli sur CP-SAT.')
+    else:
+        st.caption('Double DQN indisponible ou hors périmètre. Choix manuel.')
+    st.caption('Aperçu avant calcul · aucune modification du planning appliqué.')
+
+
 def solver_controls(key: str, *, choose_method: bool = True) -> dict:
     a,b = st.columns([2,1])
     default = st.session_state.get('pref_method','EDD')
@@ -119,6 +140,7 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
     rl = selected.get('configuration', {}).get('rl')
     if rl:
         with st.expander('RL expérimental · décision après calcul'):
+            st.write('Décision · ' + label(selected['state']))
             dqn = rl.get('dqn')
             ppo = rl.get('ppo')
             manual, tabular, neural, actor = st.columns(4)
@@ -253,6 +275,9 @@ def reoptimization() -> None:
         section_title('R\u00e9glages de calcul')
         modes = {'Observation': 'OBSERVATION', 'Manuel': 'MANUAL', 'Assisté par Double DQN': 'ASSISTED'}
         mode = modes[st.radio('Mode de décision', list(modes), horizontal=True, key='rl-mode')]
+        if mode != 'MANUAL' and analysis.get('revision') == twin.get('revision'):
+            advice = api('GET', f"/events/{event['id']}/recommendation")
+            recommendation_card(event, twin, advice, mode)
         if mode == 'ASSISTED':
             st.info('Double DQN choisit la méthode. Repli sur CP-SAT. Validation humaine obligatoire.')
         request = solver_controls('replan-', choose_method=mode != 'ASSISTED')

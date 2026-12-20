@@ -54,6 +54,8 @@ class UIBackend:
                 '/health/mqtt':{'connected':False,'messages_received':0,'messages_recorded':0,
                     'messages_ignored':0,'ignored_reasons':{},'last_ignored_reason':None},
                 '/telemetry/readings':[],'/telemetry/alerts':[]}
+            if path.endswith('/recommendation'):
+                return dict(dqn=dict(method='ATC', version='dqn-preview', scores={'EDD':-4.,'ATC':-1.,'CP-SAT':-2.}))
             if path=='/schedules/compare':
                 from app.schemas.domain import Plan
                 return {'changes':compare_tasks(Plan.model_validate(self.history[0]['plan']),Plan.model_validate(self.history[1]['plan']))}
@@ -346,3 +348,17 @@ def test_sensor_page_selects_generator_when_fallback_activates(ui_backend,monkey
     page=page_test('sensors','sensors')
     assert not page.exception,[error.message for error in page.exception]
     assert page.session_state['telemetry-source-filter']=='GENERATOR'
+
+
+def test_assisted_preview_and_manual_control(ui_backend):
+    ui_backend.events[0]['analysis']['revision'] = ui_backend.factory.revision
+    page = page_test('planning','reoptimization')
+    assert any('recommandée · ATC' in x.value for x in page.info)
+    page.radio(key='rl-mode').set_value('Manuel').run()
+    assert not any('recommandée' in x.value for x in page.info)
+    page.radio(key='rl-mode').set_value('Assisté par Double DQN').run()
+    assert not any(x.key == 'replan-method' for x in page.selectbox)
+    next(x for x in page.button if x.label=='Calculer le nouveau planning').click().run()
+    assert not page.exception
+    assert any(method=='POST' and path.endswith('/replan') and params['json']['mode']=='ASSISTED'
+               for method,path,params in ui_backend.calls)
