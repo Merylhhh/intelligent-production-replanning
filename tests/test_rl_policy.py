@@ -65,10 +65,13 @@ def test_shadow_selection_never_changes_requested_method(db, monkeypatch):
         assert db.scalar(select(func.count()).select_from(VersionRow)) == index+1
         assert advice['parent_id']==ref['id']
         if index < 2:
+            assert advice['dqn']['method'] in selector.METHODS
+            assert set(advice['dqn']['scores']) == set(selector.METHODS)
             assert advice['stage']==index+1
             assert advice['method'] in selector.METHODS
         else:
             assert advice['method'] is None
+            assert advice['dqn'] is None
         manual = 'ATC' if advice['method']!='ATC' else 'EDD'
         proposal = client.post(path+'/replan', json={'method':manual}).json()
         assert proposal['plan']['method']==manual

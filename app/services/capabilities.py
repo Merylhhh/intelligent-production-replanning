@@ -24,9 +24,9 @@ def capabilities() -> dict:
         cp_sat=dict(version=installed,**_solver_check),
         implemented=['PostgreSQL','FastAPI','Streamlit','EDD','ATC','CP-SAT','SimPy',
                      'Simulation de mesures','Ingestion horodatee','Réception MQTT Wokwi','EWMA',
-                     'Politique de detection','Validation humaine','RL tabulaire en observation'],
+                     'Politique de detection','Validation humaine','RL tabulaire et Double DQN en observation'],
         future=['Capteurs physiques','OPC UA','Connecteurs ERP/MES','CUSUM','Isolation Forest',
-                'Gymnasium','Apprentissage par renforcement PPO/DQN'])
+                'Gymnasium','Apprentissage par renforcement PPO'])
 
 
 def verify_solver() -> dict:
