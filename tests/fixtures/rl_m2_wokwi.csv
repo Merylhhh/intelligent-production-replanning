@@ -1,0 +1,13 @@
+﻿time,timestamp,machine_id,source,temperature_c,acceleration_x_m_s2,acceleration_y_m_s2,acceleration_z_m_s2,running,alert,origin,id
+10,2026-01-05T08:10:00+01:00,M1,IMPORTED,58.94,0.132,0.0,9.807,True,,baseline,wokwi-8c00f2955abb48fe833eba52912c181c
+10,2026-01-05T08:10:00+01:00,M2,IMPORTED,60.0,0.202,0.0,9.807,True,,baseline,wokwi-240924e40acb46e7a52cd5ea9aa2650e
+10,2026-01-05T08:10:00+01:00,M3,IMPORTED,59.38,0.159,0.0,9.807,True,,baseline,wokwi-76de3d9c6cb7491dbf6edd1d08dbc212
+10,2026-01-05T08:10:00+01:00,M4,IMPORTED,60.5,0.23,0.0,9.807,True,,baseline,wokwi-2c72e073afdd4042ae632b39e1317527
+11,2026-01-05T08:11:00+01:00,M1,IMPORTED,59.0,0.126,0.0,9.807,True,,new Wokwi reading,wokwi-9d6ac9231f1640ebb1c71ab41710900c
+11,2026-01-05T08:11:00+01:00,M2,IMPORTED,59.62,0.0,0.0,9.807,False,SENSOR_STOP,new Wokwi reading,wokwi-30ae9d8adb09493eb8486c187ebfae06
+11,2026-01-05T08:11:00+01:00,M3,IMPORTED,59.44,0.152,0.0,9.807,True,,new Wokwi reading,wokwi-8ef8b15f9eff4776bc6733e42e30369a
+11,2026-01-05T08:11:00+01:00,M4,IMPORTED,60.56,0.237,0.0,9.807,True,,new Wokwi reading,wokwi-8f32c61398194413b11572bf463b57c9
+12,2026-01-05T08:12:00+01:00,M1,IMPORTED,59.06,0.126,0.0,9.807,True,,new Wokwi reading,wokwi-3424a295f69d4a0a925c1b80f66b10ad
+12,2026-01-05T08:12:00+01:00,M2,IMPORTED,59.81,0.258,0.0,9.807,True,,new Wokwi reading,wokwi-72e1fdbded924f86951355d4e372ac7b
+12,2026-01-05T08:12:00+01:00,M3,IMPORTED,59.44,0.151,0.0,9.807,True,,new Wokwi reading,wokwi-e6e7cbd60ecd4d498b0b50ecf08dc260
+12,2026-01-05T08:12:00+01:00,M4,IMPORTED,60.44,0.233,0.0,9.807,True,,new Wokwi reading,wokwi-e3e11cdb9494484ea892e858587e3c7a
