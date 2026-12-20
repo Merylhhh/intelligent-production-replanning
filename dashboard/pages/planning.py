@@ -120,11 +120,13 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
     if rl:
         with st.expander('RL expérimental · observation après calcul'):
             dqn = rl.get('dqn')
-            manual, tabular, neural = st.columns(3)
+            ppo = rl.get('ppo')
+            manual, tabular, neural, actor = st.columns(4)
             manual.metric('Méthode demandée', rl['selected_method'])
             tabular.metric('RL tabulaire', rl['method'] or 'Indisponible')
             neural.metric('Double DQN', dqn['method'] if dqn else 'Indisponible')
-            st.caption('Seule la méthode demandée a été lancée. Les deux agents restent en observation.')
+            actor.metric('PPO', ppo['method'] if ppo else 'Indisponible')
+            st.caption('Seule la méthode demandée a été lancée. Les agents restent en observation.')
             st.write('RL tabulaire · ' + rl['reason'])
             if rl.get('scores'):
                 st.caption(f"Décision {rl['stage']} · {rl['support']} observations par méthode · {rl['version']}")
@@ -139,6 +141,9 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
                             row[column] = round(model['scores'][row['Méthode']], 2)
                 st.dataframe(scores, hide_index=True, width='stretch')
                 st.caption('Comparer les méthodes dans chaque colonne. Un score plus élevé est préférable. Ces estimations proviennent de journées synthétiques.')
+            if ppo:
+                st.caption('PPO · ' + ppo['version'] + ' · Probabilités de sélection, sans garantie de succès.')
+                st.write(' · '.join(f'{m} {p:.1%}' for m, p in ppo['probabilities'].items()))
     with st.expander('Explications du calcul et configuration'):
         for text in selected['plan'].get('explanation',[]):
             st.write(text)
