@@ -1,7 +1,7 @@
 """Contrats industriels : minutes entieres et intervalles [debut, fin[."""
 from enum import StrEnum
 from math import ceil
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -183,6 +183,11 @@ class Weights(Contract):
     makespan: int = Field(default=1, ge=0, le=1000000)
     movement: int = Field(default=2, ge=0, le=1000000)
     reassignment: int = Field(default=50, ge=0, le=1000000)
+
+
+class ProductionOutcome(Contract):
+    source: Literal['SIMULATION', 'PRODUCTION']
+    completion_minutes: dict[str, Annotated[int, Field(strict=True, ge=0, le=1000000)]] = Field(min_length=1)
 
 
 class SolveRequest(Contract):

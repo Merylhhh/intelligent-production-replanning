@@ -146,3 +146,19 @@ def test_m2_assisted_vs_cpsat_on_same_revision(scenario, db):
     flow.decide(proposal['id'], True, 'Test planner')
     db.expire_all()
     assert flow.repo.current().id == proposal['id']
+    from app.simulation.factory import simulate_plan
+    plan = Plan.model_validate(proposal['plan'])
+    trace = simulate_plan(flow.repo.load(), plan)
+    orders = {t.operation_id:t.order_id for t in plan.tasks}
+    ends = {orders[r['operation_id']]:r['actual_end'] for r in trace['completed']}
+    url = f"schedules/{proposal['id']}/outcome"
+    payload = dict(source='SIMULATION', completion_minutes=ends)
+    assert client.post(url, json=dict(payload, source='PRODUCTION')).status_code == 422
+    assert client.post(url, json=dict(payload, completion_minutes={'unknown':12})).status_code == 422
+    assert client.post(f"schedules/{baseline['id']}/outcome", json=payload).status_code == 409
+    response = client.post(url, json=payload)
+    assert response.status_code == 201
+    assert response.json()['weighted_tardiness'] == proposal['kpis']['weighted_tardiness']
+    assert client.post(url, json=payload).status_code == 409
+    db.expire_all()
+    assert flow.repo.current().configuration['outcome']['completion_minutes'] == ends

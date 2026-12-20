@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from app.database.database import get_session, session_factory
 from app.models.entities import VersionRow, EventRow, AlertRow, ValidationRow, MachineHistoryRow
-from app.schemas.domain import EventInput, SolveRequest, Plan, Factory
+from app.schemas.domain import EventInput, SolveRequest, Plan, Factory, ProductionOutcome
 from app.services.workflow import Workflow, version_dict
 from app.monitoring.rules import Thresholds
 
@@ -135,6 +135,11 @@ def reject(version_id: str,decision: Decision,db: DB):
 @router.post("/events",status_code=201)
 def event(request: EventInput,db: DB):
     return Workflow(db).receive_event(request)
+
+
+@router.post("/schedules/{version_id}/outcome", status_code=201)
+def record_outcome(version_id: str, request: ProductionOutcome, db: DB):
+    return Workflow(db).record_outcome(version_id, request)
 
 
 @router.get("/events")

@@ -6,6 +6,48 @@ from dashboard.components.design import page_header,panel,label,empty_state,work
 from dashboard.components.presentation import version_name,event_rows,filter_rows
 
 
+def performance(history):
+    rows = []
+    for version in history:
+        if not version.get('event_id'):
+            continue
+        cfg = version['configuration']
+        advice = cfg.get('rl', {})
+        agent = advice.get('dqn') or {}
+        outcome = cfg.get('outcome', {})
+        rows.append({'Version':version['id'][:8], 'Date':version['created_at'],
+                     'Mode':cfg.get('mode', advice.get('mode', 'MANUAL')),
+                     'Modèle':agent.get('version'), 'Conseil':agent.get('method'),
+                     'Exécution':version['plan']['method'], 'Décision':label(version['state']),
+                     'Repli':advice.get('fallback') if advice.get('mode')=='ASSISTED' else None,
+                     'Retard prévu':version['kpis'].get('weighted_tardiness'),
+                     'Retard constaté':outcome.get('weighted_tardiness'), 'Source':outcome.get('source')})
+    if not rows:
+        st.caption('Aucune replanification enregistrée.')
+        return
+    st.dataframe(rows, hide_index=True, width='stretch')
+    st.caption('Retard pondéré en minutes. Un bilan absent reste vide. Les simulations sont identifiées.')
+    twin = api('GET','/twin')
+    current = next((v for v in history if v['id']==twin.get('applied_version_id')), None)
+    if (not current or not current.get('event_id') or twin.get('applied_plan_stale')
+            or current['configuration'].get('outcome')):
+        return
+    st.write('Bilan de la référence appliquée · ' + current['id'][:8])
+    st.caption('Saisir les minutes de fin après exécution de toutes les commandes. Enregistrement unique.')
+    with st.form('outcome-' + current['id']):
+        values = {o['id']: st.number_input(o['id'], min_value=o['received'], max_value=1000000,
+                  value=None, step=1, key=current['id']+'-end-'+o['id']) for o in twin['orders']}
+        sources = ['SIMULATION'] if twin['synthetic'] else ['SIMULATION','PRODUCTION']
+        source = st.selectbox('Origine du bilan', sources)
+        if st.form_submit_button('Enregistrer le bilan'):
+            if None in values.values():
+                st.warning('Renseigner toutes les minutes de fin.')
+            else:
+                api('POST', f"/schedules/{current['id']}/outcome",
+                    json={'source':source,'completion_minutes':values})
+                st.rerun()
+
+
 def history_exports() -> None:
     refresh = page_header('Historique', 'Versions, d\u00e9cisions et \u00e9v\u00e9nements de production.',
                           action_label='Actualiser', action_icon=':material/refresh:', action_key='refresh-history')
@@ -22,7 +64,7 @@ def history_exports() -> None:
     for col, args in zip(columns, summary):
         with col:
             metric_card(*args)
-    tabs = st.tabs(['Versions des plannings','Décisions','Événements et machines','Exports CSV'])
+    tabs = st.tabs(['Versions des plannings','Décisions','Événements et machines','Exports CSV','Suivi RL'])
     with tabs[0]:
         a,b = st.columns([3,1])
         search = a.text_input('Rechercher une version',placeholder='Identifiant ou méthode')
@@ -63,4 +105,6 @@ def history_exports() -> None:
                     content = download(f"/exports/{selected['id']}/{kind}")
                     if content is not None:
                         st.download_button(title,content,file_name=f"{kind}-{selected['id'][:8]}.csv",mime='text/csv',width='stretch')
+    with tabs[4]:
+        performance(history)
     workflow_next('Historique')

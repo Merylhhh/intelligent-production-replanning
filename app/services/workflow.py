@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.models.entities import (VersionRow, EventRow, MachineHistoryRow, AlertRow, ValidationRow)
 from app.repositories.factory_repository import FactoryRepository
-from app.schemas.domain import Factory, Plan, EventInput, SolveRequest
+from app.schemas.domain import Factory, Plan, EventInput, SolveRequest, ProductionOutcome
 from app.services.data_service import synthetic_factory, import_orders_csv
 from app.services.event_service import apply_event
 from app.services.scheduling_service import generate
@@ -163,6 +163,32 @@ class Workflow:
         self.session.add(ValidationRow(version_id=row.id,decision="ACCEPT" if accept else "REJECT",comment=comment))
         self.session.flush()
         return version_dict(row)
+
+    def record_outcome(self, version_id: str, request: ProductionOutcome) -> dict:
+        from datetime import datetime, timezone
+        self.repo.lock()
+        row = self.repo.version(version_id)
+        if not row.event_id or row.state != 'ACCEPTED':
+            raise ConflictError('Seule une replanification acceptée peut recevoir un bilan.')
+        if 'outcome' in row.configuration:
+            raise ConflictError('Bilan déjà enregistré.')
+        if self.repo.root().applied_id != version_id or self.repo.load().revision != row.basis_revision:
+            raise ConflictError('Le planning a été remplacé ou perturbé.')
+        snapshot = Factory.model_validate(row.data_snapshot)
+        if snapshot.synthetic and request.source == 'PRODUCTION':
+            raise ValueError('Usine synthétique : utiliser SIMULATION.')
+        completed = request.completion_minutes
+        orders = {o.id:o for o in snapshot.orders}
+        if set(completed) != set(orders) or any(completed[k] < o.received for k,o in orders.items()):
+            raise ValueError('Fournir la minute de fin de chaque commande après réception.')
+        delays = {k:max(0,completed[k]-o.deadline) for k,o in orders.items()}
+        outcome = dict(**request.model_dump(), recorded_at=datetime.now(timezone.utc).isoformat(),
+                       weighted_tardiness=sum(orders[k].priority*d for k,d in delays.items()),
+                       makespan=max(completed.values()),
+                       on_time_delivery=sum(d == 0 for d in delays.values())/len(orders))
+        row.configuration = {**row.configuration, 'outcome':outcome}
+        self.session.flush()
+        return outcome
 
     def _alerts(self, factory: Factory, plan: Plan | None, event_id: str | None) -> None:
         for alert in detect(factory,plan):
