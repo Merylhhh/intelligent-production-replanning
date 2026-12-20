@@ -317,6 +317,9 @@ def test_sensor_series_and_control_limits_render(ui_backend):
     next(x for x in page.selectbox if x.label=='Fenêtre de temps').set_value('Tout').run()
     assert not page.exception,[e.message for e in page.exception]
     assert len(page.dataframe[0].value)==18
+    assert len(page.dataframe[0].value.columns)==7
+    page.toggle(key='sensor-details').set_value(True).run()
+    assert not page.exception
     assert list(page.dataframe[0].value.columns)==[
         'Heure','Machine','Source','Température (°C)','Vibration (mm/s)','Cycle (s)',
         'Accélération X (m/s²)','Accélération Y (m/s²)','Accélération Z (m/s²)',

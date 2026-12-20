@@ -377,6 +377,8 @@ def sensors() -> None:
             frame = export_frame.iloc[start:start + page_size].reset_index(drop=True)
             page_colors = row_colors[start:start + page_size]
             if not frame.empty:
+                if not st.toggle('Afficher toutes les colonnes', key='sensor-details'):
+                    frame = frame[['Heure','Machine','Source','Température (°C)','Vibration (mm/s)','Courant (A)','Statut']]
                 styler = frame.style.apply(lambda row: [f'background-color: {page_colors[row.name]}; color: #1F2937'] * len(row), axis=1)
                 st.dataframe(styler, width='stretch', hide_index=True, height=460)
             else:
