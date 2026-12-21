@@ -8,11 +8,34 @@ Dans **Replanification intelligente**, sélectionner un événement à jour. Le 
 |---|---|---|
 | Observation (défaut) | OBSERVATION | Le planificateur voit les scores avant de choisir. |
 | Manuel | MANUAL | Le planificateur choisit sans inférence. |
-| Assisté par Double DQN | ASSISTED | Le serveur recalcule l'avis sous verrou puis exécute la méthode retenue. |
+| Assisté par Double DQN | ASSISTED | Le serveur compare le choix du DQN à CP-SAT sous verrou et propose le meilleur résultat valide. |
 
-Le DQN traite les deux premières décisions de la journée et attend une panne machine en première position. Il peut s’abstenir si le modèle manque, si le planning de référence est absent ou si plusieurs incidents se cumulent. En assistance, CP-SAT prend le relais en cas d’abstention ou de résultat heuristique invalide. Un échec de CP-SAT reste un échec visible. Les poids et le budget s'appliquent à CP-SAT. PPO et FQI restent consultatifs.
+Le DQN traite jusqu’à quatre incidents par journée de 1 440 minutes à partir de l’origine du planning. Le rang correspond au nombre d’incidents résolus dans la journée plus un. Les modèles historiques couvrent les rangs 1 et 2, avec une panne machine attendue au premier rang. Trois modèles distincts couvrent les rangs 3 et 4. Le cinquième incident entraîne un repli sur CP-SAT. Il peut s’abstenir si le modèle manque, si le planning de référence est absent ou si plusieurs incidents se cumulent. En assistance, CP-SAT prend le relais en cas d’abstention ou de résultat heuristique invalide. Un échec de CP-SAT reste un échec visible. Les poids et le budget s'appliquent à CP-SAT. PPO et FQI restent consultatifs.
 
 Les scores Q estiment un rendement sur deux décisions. Ils ne garantissent ni le délai ni la stabilité du nouveau planning. Vérifier les KPI, le Gantt et les opérations figées. L'acceptation reste manuelle avec nouvelle validation des contraintes et de la révision. La source de vérité est la méthode enregistrée dans la version.
+
+## Comparaison automatique
+
+Le serveur calcule une seule fois chaque méthode distincte, sur le même parent et la même révision. Il écarte les plannings invalides et maximise `−retard pondéré − 0,1 × makespan − 10 × (1 − stabilité)`. Les égalités sont départagées par le taux de livraison à temps, la stabilité puis la préférence du DQN. Ce score immédiat est distinct des valeurs Q. Les poids du solveur ne le modifient pas. Si aucun candidat ne passe la validation, aucune application n’est possible. Consulter `configuration.rl.comparison` pour les tentatives, les temps et les KPI.
+
+## Estimer une reprise
+
+Dans l’examen d’un arrêt, la première reprise observée prime. Sinon le système examine les 20 derniers arrêts capteur enregistrés comme événements sur la même machine et la même source. Il ne conserve que les reprises antérieures à l’incident et les durées au moins égales à la durée déjà observée. Avec trois exemples ou plus, il propose la médiane supérieure. Sinon il utilise la durée configurée, au moins égale à la durée observée. Le planificateur peut la corriger dans les bornes affichées. Une nouvelle mesure peut invalider la confirmation. Un intervalle entre signaux ne constitue pas une mesure exacte du temps de réparation.
+
+## Entraîner et comparer les décisions 3 et 4
+
+Après installation des dépendances d’entraînement DQN et PPO, lancer depuis la racine du dépôt.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.train_multi
+.\.venv\Scripts\python.exe -m scripts.benchmark_multi
+```
+
+Les nouveaux fichiers restent dans `outputs/rl/multi`. Aucun modèle servi ne change automatiquement. Les versions évaluées, leur calibration et la synthèse sont dans [app/rl/multi](../app/rl/multi). Pour évaluer une nouvelle version, conserver les deux premiers modèles de décision et comparer les identifiants avant toute promotion manuelle.
+
+Les deux premiers événements sont simulés sur neuf combinaisons de méthodes. Chaque journée d’apprentissage reçoit un préfixe, puis les neuf suites possibles sont évaluées. Les trois agents utilisent 600 journées (graines 700000 à 700599) et 150 journées de validation (800000 à 800149). Les 200 tests appariés (900000 à 900199) incluent 40 cas difficiles. Chaque stratégie construit son propre parcours, avec les mêmes événements externes. CP-SAT utilise un budget déterministe de 0,08 et une limite de deux secondes. Chaque planning est validé et SimPy rejoue chaque résultat final.
+
+Le score journalier utilise le retard et le makespan finaux et pénalise l’instabilité aux quatre étapes. L’hybride obtient −518,23 contre −535,59 pour CP-SAT seul et −517,33 pour l’ancienne séquence DQN puis CP-SAT. L’écart à cette dernière est incertain (IC bootstrap apparié à 95 % de −32,59 à +28,53). Les durées sont imposées par le scénario. Cette comparaison ne mesure pas la précision de l’estimation de reprise.
 
 ## Reproduire le cas M2
 

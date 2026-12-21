@@ -27,8 +27,11 @@ explique comment vérifier la reprise, ajuster la durée et comparer EDD et ATC.
 
 La [replanification assistée](docs/RL-ASSISTED.md) propose trois modes. En observation (défaut),
 le planificateur choisit. En manuel, les agents sont désactivés. En assistance, [Double DQN](docs/DQN.md)
-choisit EDD, ATC ou CP-SAT avec repli sur CP-SAT. FQI et [PPO](docs/PPO.md) restent consultatifs.
-Voir le [rapport comparatif sur 500 journées](output/pdf/benchmark-ppo-replanification.pdf).
+propose EDD, ATC ou CP-SAT. Le serveur compare automatiquement ce choix à CP-SAT
+sur le même état et présente une proposition à valider. Deux fenêtres couvrent jusqu’à quatre
+incidents par journée, puis CP-SAT prend le relais. FQI et [PPO](docs/PPO.md) restent consultatifs.
+Voir le [guide RL actualisé](output/pdf/guide-rl-replanification.pdf), le [benchmark à quatre incidents](app/rl/multi/benchmark.json)
+et le [rapport historique à deux incidents sur 500 journées](output/pdf/benchmark-ppo-replanification.pdf).
 Dans **Replanification intelligente**, calculer une proposition puis ouvrir
 **RL expérimental**. Voir [les résultats et le guide de reproduction](docs/RL.md).
 
