@@ -391,7 +391,9 @@ def test_sensor_live_refresh_only_polls_machine_status(ui_backend, monkeypatch):
     ui_backend.calls.clear()
     fragment = page_test('sensors','_live_machines')
     assert not fragment.exception
-    assert [m.value for m in fragment.metric] == ['61.19 °C','—','61.19 °C','61.19 °C']
+    table = fragment.get('html')[0].proto.body
+    assert '<th scope="col">M4</th>' in table
+    assert '<td>61,19</td><td>—</td><td>61,19</td><td>61,19</td>' in table
     assert [call[1] for call in ui_backend.calls] == ['/telemetry/status','/health/mqtt']
 
 
@@ -416,3 +418,25 @@ def test_archived_wokwi_filter_uses_simulation_clock_and_preserves_source(ui_bac
     page.selectbox(key='sensor-metric').set_value('Vibration').run()
     assert not page.exception
     assert any('Aucune valeur' in i.value for i in page.info)
+
+
+def test_generator_table_uses_fresh_samples_and_preserves_missing_counts(ui_backend, monkeypatch):
+    from datetime import datetime, timezone
+    import dashboard.pages.sensors as sensors
+    original = sensors.api
+    def api(method, path, **kwargs):
+        if path == '/telemetry/readings':
+            assert kwargs['params']['limit'] == 32
+            return [dict(source='GENERATOR', machine_id=m, temperature_c=60+i,
+                         recorded_at=datetime.now(timezone.utc).isoformat(), running=True,
+                         pieces_per_min=2., produced_quantity=None)
+                    for i,m in enumerate(('M1','M2','M3','M4'))]
+        if path == '/telemetry/status':
+            return dict(wokwi_machines=[dict(alias=m,machine_id=m) for m in ('M1','M2','M3','M4')])
+        return dict(fallback_active=True)
+    monkeypatch.setattr(sensors, 'api', api)
+    page = page_test('sensors','_live_machines')
+    assert not page.exception
+    table = page.get('html')[0].proto.body
+    assert '<td>60,00</td><td>61,00</td><td>62,00</td><td>63,00</td>' in table
+    assert 'Pièces finies</th>' + '<td>—</td>'*4 in table

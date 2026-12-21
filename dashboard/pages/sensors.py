@@ -1,5 +1,6 @@
 """Pipeline reel de simulation, ingestion, stockage, detection et politique d'evenement."""
 import json
+from html import escape
 import tomllib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -170,38 +171,71 @@ def _snapshot() -> tuple[dict, dict]:
     return api('GET', '/telemetry/status'), api('GET', '/health/mqtt')
 
 
+def _comparison(samples, states):
+    """Display one column per press, without mixing sources or imputing counts."""
+    metrics = [
+        ('Température · °C','temperature_c',2), ('Vibration · mm/s','vibration_mm_s',2),
+        ('Courant · A','current_a',2), ('Cycle · s','cycle_time_s',2),
+        ('Cadence · p/min','pieces_per_min',2), ('Pièces finies','produced_quantity',0),
+        ('Accél. X · m/s²','acceleration_x_m_s2',3), ('Accél. Y · m/s²','acceleration_y_m_s2',3),
+        ('Accél. Z · m/s²','acceleration_z_m_s2',3), ('Accél. dyn. · m/s²','accel_amplitude',3)]
+    ids = list(samples)
+    def row(title, values):
+        return ('<tr><th scope="row">'+escape(title)+'</th>' +
+                ''.join('<td>'+escape(v)+'</td>' for v in values)+'</tr>')
+    body = row('État', [states[m] for m in ids])
+    for title, key, digits in metrics:
+        values = [samples[m].get(key) for m in ids]
+        body += row(title, ['—' if v is None else f'{v:.{digits}f}'.replace('.', ',') for v in values])
+    heading = ''.join(f'<th scope="col">{escape(m)}</th>' for m in ids)
+    st.html("""<style>
+    .press-readings {overflow-x:auto;border:1px solid #dce2ec;border-radius:12px;background:white}
+    .press-readings table {width:100%;border-collapse:collapse;font:14px "Segoe UI",sans-serif;
+        font-variant-numeric:tabular-nums;color:#18233c;white-space:nowrap}
+    .press-readings :is(td,th) {padding:6px clamp(4px,1vw,16px);border:0;text-align:right}
+    .press-readings th:first-child {text-align:left}
+    .press-readings thead {background:#272043;color:white}
+    .press-readings tbody tr:nth-child(even) {background:#f5f6fc}
+    .press-readings tbody tr:hover {background:#ede9fe}
+    .press-readings tbody tr:first-child {font-weight:600;color:#514090}
+    @media(max-width:900px){.press-readings table{font-size:12px}.press-readings :is(td,th){padding:6px 4px}}
+    </style><div class="press-readings"><table><thead><tr><th>Indicateur</th>""" +
+        heading + '</tr></thead><tbody>' + body + '</tbody></table></div>')
+
+
 def _machine_panel(status, mqtt):
-    fallback = mqtt.get('fallback_active', False)
     machines = status.get('wokwi_machines', [])
-    connected = mqtt.get('connected')
+    fallback = mqtt.get('fallback_active', False)
+    source = 'Générateur local' if fallback else 'Wokwi direct'
+    samples, states = {}, {}
+    recent = {}
     if fallback:
-        st.info('Générateur de secours actif · mesures locales. Le flux Wokwi direct est en attente.')
-    elif not connected:
-        st.warning('MQTT déconnecté · reconnexion automatique. Les mesures enregistrées restent disponibles.')
-    elif not any(m['status'] != 'NO_DATA' for m in machines):
-        st.info('MQTT connecté · en attente de nouvelles mesures Wokwi.')
+        for record in api('GET','/telemetry/readings',params={'limit':32}):
+            if record['source'] == 'GENERATOR':
+                recent[record['machine_id']] = record
+    for item in machines:
+        machine = item['alias']
+        if fallback:
+            sample = recent.get(item.get('machine_id', machine), {})
+            stamp = sample.get('recorded_at')
+            if not stamp or (datetime.now(timezone.utc)-datetime.fromisoformat(stamp.replace('Z','+00:00'))).total_seconds() > WOKWI_CONFIG['stream']['stale_after_seconds']:
+                sample = {}
+        else:
+            sample = (item.get('latest') or {}) if item['status'] != 'NO_DATA' else {}
+        samples[machine] = sample
+        state = {True:'Marche', False:'Arrêt', None:'—'}[sample.get('running')]
+        if not fallback and item['status'] in ('ATTENTION','DOWN'):
+            state = 'Alerte' if item['status']=='ATTENTION' else 'Panne'
+        states[machine] = state
+    connection = 'connecté' if mqtt.get('connected') else 'déconnecté'
+    st.markdown(f"**{source}** · MQTT {connection} · relevé à {datetime.now():%H:%M:%S}")
+    if fallback:
+        st.caption('Wokwi en attente. Les valeurs ci-dessous sont simulées localement.')
+    if any(samples.values()):
+        _comparison(samples, states)
+        st.caption('— Donnée non fournie ou signal périmé. La cadence est distincte du nombre de pièces finies.')
     else:
-        st.success('MQTT connecté · mesures Wokwi reçues')
-    states = {'NORMAL':'Normal', 'ATTENTION':'Attention', 'DOWN':'Arrêt confirmé', 'NO_DATA':'Sans signal récent'}
-    if machines:
-        for col, item in zip(st.columns(len(machines)), machines):
-            with col, st.container(border=True):
-                sample = item.get('latest') or {}
-                st.markdown(f"**{item['alias']}** · {states[item['status']]}")
-                temp = sample.get('temperature_c')
-                age = item.get('age_seconds')
-                recent = item['status'] != 'NO_DATA'
-                st.metric('Température', f'{temp:.2f} °C' if recent and temp is not None else '—')
-                if recent:
-                    for field, title, unit in [('vibration_mm_s','Vibration','mm/s'), ('current_a','Courant','A'),
-                                                ('cycle_time_s','Cycle','s'), ('pieces_per_min','Production','p/min')]:
-                        value = sample.get(field)
-                        if value is not None:
-                            st.caption(f'{title} · {value:.2f} {unit}')
-                st.caption(f'Dernier signal il y a {int(age)} s' if age is not None else 'Aucun message reçu')
-    st.caption(f"État du flux Wokwi direct à {datetime.now():%H:%M:%S} · "
-               f"{mqtt.get('messages_recorded', 0)} messages enregistrés · "
-               f"{mqtt.get('messages_ignored', mqtt.get('messages_rejected', 0))} ignorés")
+        st.info('Aucun signal récent. Consultez les dernières mesures enregistrées ci-dessous.')
     error = mqtt.get('last_ignored_reason') or mqtt.get('last_rejection_reason') or mqtt.get('last_error')
     if error:
         st.caption(f'Dernier diagnostic MQTT · {error}')
@@ -224,11 +258,11 @@ def _filter_readings(rows, source, machine, minutes):
 
 def sensors() -> None:
     page_header('Sources et capteurs', 'Surveillez les presses et examinez les mesures enregistrées.',
-                action_label='Actualiser', action_icon=':material/refresh:', action_key='refresh-sensors')
+                action_label='Actualiser', action_key='refresh-sensors')
     twin = api('GET','/twin')
     status, mqtt = _snapshot()
     live = st.toggle('Suivi en direct des machines', value=False, key='sensor-live',
-                     help=f'Actualise uniquement le flux Wokwi direct toutes les {UI_REFRESH_SECONDS:g} s.')
+                     help=f'Actualise uniquement la comparaison des machines toutes les {UI_REFRESH_SECONDS:g} s.')
     if live:
         _live_machines()
     else:
