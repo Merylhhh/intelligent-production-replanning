@@ -87,32 +87,15 @@ def wokwi_overview(twin: dict, status: dict, readings: list[dict]) -> None:
             latest[machine] = reading
     if not latest:
         return
-    rows = []
-    for machine in twin.get('machines', []):
-        machine_id = machine['id']
-        reading = latest.get(machine_id)
-        if reading is None:
-            rows.append({'Machine': machine_id, 'État': 'Sans mesure Wokwi'})
-            continue
-        limit = limits.get(machine_id)
-        temperature = reading.get('temperature_c')
-        rows.append({
-            'Machine': machine_id,
-            'Heure': _local_time(reading),
-            'État': {True: 'En marche', False: 'Arrêt signalé', None: 'Indéterminé'}[reading.get('running')],
-            'Température (°C)': temperature,
-            'Seuil (°C)': limit,
-            'Seuil atteint': '—' if limit is None or temperature is None else 'Oui' if temperature >= limit else 'Non',
-            'Accélération X (m/s²)': reading.get('acceleration_x_m_s2'),
-            'Vibration (mm/s)': reading.get('vibration_mm_s'),
-            'Courant (A)': reading.get('current_a'),
-            'Cycle (s)': reading.get('cycle_time_s'),
-            'Pièces terminées': reading.get('produced_quantity'),
-            'Pièces/min': reading.get('pieces_per_min'),
-        })
-    with panel():
-        st.subheader('Dernière mesure Wokwi par machine')
-        st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
+    samples = {m['id']:latest.get(m['id'], {}) for m in twin['machines']}
+    states = {m:{True:'Marche',False:'Arrêt',None:'—'}[r.get('running')] for m,r in samples.items()}
+    st.subheader('Dernière mesure Wokwi par machine')
+    _comparison(samples, states)
+    for m, sample in samples.items():
+        if sample:
+            limit = limits.get(m)
+            threshold = f' · seuil {limit:g} °C' if limit is not None else ''
+            st.caption(f"{m} · {_local_time(sample)} · {sample['source']}{threshold}")
 
 
 METRICS = {
