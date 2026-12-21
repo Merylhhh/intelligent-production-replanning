@@ -117,17 +117,23 @@ class Workflow:
                 advice.update(mode=request.mode, fallback=None if agent else 'Double DQN indisponible ou hors périmètre.')
                 request = request.model_copy(update={'method': agent['method'] if agent else 'CP-SAT'})
             configuration['rl'] = advice
-        plan = generate(factory, request, previous)
-        if assisted and request.method != 'CP-SAT' and plan.status not in ('FEASIBLE', 'OPTIMAL'):
-            advice['fallback'] = f'{request.method} : {plan.status}'
-            request = request.model_copy(update={'method': 'CP-SAT'})
+        if assisted:
+            from app.rl.hybrid import compare
+            plan, reference, comparison = compare(factory, request, previous, generate)
+            advice['comparison'] = comparison
+            first = comparison['attempts'][0]
+            if first['kpis'] is None and request.method != 'CP-SAT':
+                advice['fallback'] = f"{request.method} : {first['status']}"
+            request = request.model_copy(update={'method':plan.method})
+        else:
             plan = generate(factory, request, previous)
+            reference = plan if request.method == 'CP-SAT' else None
         configuration['method'] = request.method
         if 'rl' in configuration:
             configuration['rl']['selected_method'] = request.method
-        if request.method=='CP-SAT':
+        if reference is not None:
             from app.services.capabilities import record_solver_result
-            record_solver_result(plan)
+            record_solver_result(reference)
         valid = plan.status in ("FEASIBLE","OPTIMAL")
         row = VersionRow(parent_id=current.id if current else None, event_id=event_id,
                          basis_revision=factory.revision,state="PROPOSED" if valid else "FAILED",

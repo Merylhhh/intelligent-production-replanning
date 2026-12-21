@@ -139,6 +139,21 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
                 st.caption('Aucune différence d’affectation ou d’horaire entre ces versions.')
     rl = selected.get('configuration', {}).get('rl')
     if rl:
+        comparison = rl.get('comparison')
+        if comparison:
+            st.subheader('Comparaison automatique sur la même référence')
+            rows = []
+            for attempt in comparison['attempts']:
+                k = attempt['kpis'] or {}
+                rows.append({'Méthode':attempt['method'], 'Statut':attempt['status'],
+                             'Retard pondéré':k.get('weighted_tardiness'), 'Fin (min)':k.get('makespan'),
+                             'Stabilité (%)':round(100*k['stability'],1) if k else None,
+                             'À l’heure (%)':round(100*k['on_time_delivery'],1) if k else None,
+                             'Score':attempt['score']})
+            st.dataframe(rows, hide_index=True, width='stretch')
+            winner = comparison['winner'] or 'Aucune solution valide'
+            st.write(f"**Sélection · {winner}** · {comparison['total_solver_seconds']:.2f} s de calcul")
+            st.caption('Score maximal parmi les plans valides. Coût = retard pondéré + 0,1 × fin + 10 × (1 − stabilité). Score = −coût.')
         with st.expander('RL expérimental · décision après calcul'):
             st.write('Décision · ' + label(selected['state']))
             dqn = rl.get('dqn')
@@ -152,7 +167,7 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
                 if rl.get('fallback'):
                     st.warning('Repli sur CP-SAT · ' + rl['fallback'])
                 else:
-                    st.caption('Méthode choisie par Double DQN. FQI et PPO en observation.')
+                    st.caption('Avis initial du DQN comparé à CP-SAT. FQI et PPO en observation.')
             else:
                 st.caption('Méthode choisie par le planificateur. Les agents restent en observation.')
             st.write('RL tabulaire · ' + rl['reason'])
@@ -279,7 +294,7 @@ def reoptimization() -> None:
             advice = api('GET', f"/events/{event['id']}/recommendation")
             recommendation_card(event, twin, advice, mode)
         if mode == 'ASSISTED':
-            st.info('Double DQN choisit la méthode. Repli sur CP-SAT. Validation humaine obligatoire.')
+            st.info('Le choix du DQN est comparé à CP-SAT. Une seule proposition reste à valider.')
         request = solver_controls('replan-', choose_method=mode != 'ASSISTED')
         request['mode'] = mode
     if calculate:

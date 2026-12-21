@@ -97,7 +97,10 @@ def test_assisted_decision_requires_approval(db, monkeypatch):
     import app.services.workflow as workflow
     monkeypatch.setattr(workflow, 'shadow', lambda *_: {'method':'ATC'})
     result = flow.propose(req, event['id'])
-    assert result['plan']['method'] == 'ATC' and result['state'] == 'PROPOSED'
+    assert result['state'] == 'PROPOSED'
+    comparison = result['configuration']['rl']['comparison']
+    assert [a['method'] for a in comparison['attempts']] == ['ATC','CP-SAT']
+    assert result['plan']['method'] == max(comparison['attempts'], key=lambda a:a['score'])['method']
     assert flow.repo.current().id == ref['id']
     original = workflow.generate
     def fail_atc(factory, request, previous):

@@ -41,7 +41,8 @@ def test_saved_wokwi_replay(db, monkeypatch):
     event = check(api.post(path+'/event', json={k:review[k] for k in ('duration_minutes','review_id')}))
     proposal, reference = compare(api, event['event_id'])
     decision = proposal['configuration']['rl']
-    assert decision['dqn']['method'] == proposal['plan']['method']
+    assert decision['comparison']['winner'] == proposal['plan']['method']
+    assert decision['dqn']['method'] == decision['comparison']['attempts'][0]['method']
     print('Minute 11', decision['dqn'], proposal['kpis'], 'CP-SAT', reference['kpis'])
     capture(12)
     assert next(r.running for r in readings if r.machine_id=='M2' and r.time==12)

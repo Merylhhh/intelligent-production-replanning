@@ -138,7 +138,7 @@ def test_m2_assisted_vs_cpsat_on_same_revision(scenario, db):
     event = client.post(path+'/event', json=confirmation(review)).json()
     client.base_url = 'http://testserver/api/'
     proposal, baseline = compare(client, event['event_id'])
-    assert proposal['configuration']['rl']['dqn']['method'] == proposal['plan']['method']
+    assert proposal['configuration']['rl']['comparison']['winner'] == proposal['plan']['method']
     assert baseline['plan']['method'] == 'CP-SAT'
     for row in (proposal, baseline):
         assert not validate_plan(flow.repo.load(), Plan.model_validate(row['plan']), Plan.model_validate(previous.plan))
