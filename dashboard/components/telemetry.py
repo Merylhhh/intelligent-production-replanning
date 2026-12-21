@@ -32,7 +32,8 @@ def _stop_review(alert: dict, key: str) -> dict | None:
     a.metric('Dernier signal d’arrêt', f"Min {evidence['last_stopped']}")
     b.metric('Première reprise', f'Min {restart}' if restart is not None else 'Non observée')
     c.metric('Durée retenue', f"{evidence['duration_minutes']} min")
-    st.caption(f"Estimation initiale de {evidence['configured_minutes']} min. {preview['policy']['assumption']}")
+    st.caption(f"Reprise retenue à la minute {evidence['end']} · {evidence['history_count']} arrêts comparables. "
+               f"Proposition initiale de {evidence['suggested_minutes']} min. {preview['policy']['assumption']}")
     if restart is not None and evidence['minimum_minutes'] < evidence['maximum_minutes']:
         st.warning(f"Mesures espacées. La durée est comprise entre {evidence['minimum_minutes']} "
                    f"et {evidence['maximum_minutes']} min, en supposant un seul arrêt continu.")

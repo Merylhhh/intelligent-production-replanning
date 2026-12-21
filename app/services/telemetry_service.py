@@ -31,8 +31,17 @@ class TelemetryService:
         # applied plan is stale. Confirmed sensor events still enter the workflow;
         # this flag only permits that event to be appended to a stale reference.
         sensor_stop_chain=allow_sensor_stop_chain and sensor_chain
+        estimate = None
+        if payload['type'] == 'SENSOR_STOP':
+            start = payload['time']
+            window = StopWindow(start, start, None, self._history(payload))
+            estimate = window.resolve(config.stop_minutes, factory.horizon, None)
         policy=assess(payload,factory,Plan.model_validate(current.plan) if current else None,config,
-                      reference_stale=stale and not sensor_chain)
+                      reference_stale=stale and not sensor_chain,
+                      stop_duration=estimate['duration_minutes'] if estimate else None)
+        if estimate and estimate['basis'] == 'HISTORY':
+            policy['assumption'] = f"Médiane supérieure de {estimate['history_count']} arrêts confirmés comparables."
+            policy['recovery_estimate'] = estimate
         if sensor_stop_chain and sensor_chain and policy['status'] in {'READY','REVIEW_REQUIRED','NO_IMPACT'}:
             policy['sensor_stop_chain']=True
         return policy
@@ -262,6 +271,21 @@ class TelemetryService:
             raise LookupError('Alerte de mesure introuvable')
         return row
 
+    def _history(self, alert: dict) -> tuple[int, ...]:
+        # Count confirmed incidents only. Idle intervals and planned durations are not repairs.
+        reading = SensorReadingRow
+        start = AlertRow.payload['time'].as_integer()
+        restart = (select(func.min(reading.planning_time)).where(
+            reading.machine_id == alert['resource_id'], reading.source == alert['source'],
+            reading.planning_time > start, reading.planning_time < alert['time'],
+            reading.payload['running'].as_boolean().is_(True)).correlate(AlertRow).scalar_subquery())
+        query = select(start, restart).where(
+            AlertRow.event_id.is_not(None), AlertRow.payload['type'].as_string() == 'SENSOR_STOP',
+            AlertRow.payload['resource_id'].as_string() == alert['resource_id'],
+            AlertRow.payload['source'].as_string() == alert['source'],
+            start < alert['time']).order_by(start.desc()).limit(20)
+        return tuple(end - begin for begin, end in self.session.execute(query) if end is not None)
+
     def _stop_window(self, alert: dict) -> StopWindow:
         # The history table in the dashboard is paginated. Use the full stream here.
         minute = SensorReadingRow.planning_time
@@ -272,7 +296,7 @@ class TelemetryService:
         stopped = select(func.max(minute)).where(*stream, running.is_(False))
         if restart is not None:
             stopped = stopped.where(minute < restart)
-        return StopWindow(alert['time'], self.session.scalar(stopped), restart)
+        return StopWindow(alert['time'], self.session.scalar(stopped), restart, self._history(alert))
 
     def _stop_policy(self, row: AlertRow, duration_minutes: int | None):
         factory, current = self.flow.repo.load(), self.flow.repo.current()

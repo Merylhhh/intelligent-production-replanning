@@ -166,3 +166,28 @@ def test_m2_assisted_vs_cpsat_on_same_revision(scenario, db):
     record, = cases(db, 'SIMULATION')
     assert record['version'] == proposal['id'] and record['excess'] == 0
     assert not list(cases(db, 'PRODUCTION'))
+
+
+def test_history_conditions_on_elapsed_and_respects_restart_and_override():
+    from app.services.stop_review import StopWindow
+    window = StopWindow(150, 155, None, (1, 3, 8, 10, 20))
+    estimate = window.resolve(120, 480, None)
+    assert (estimate['basis'], estimate['history_count'], estimate['end']) == ('HISTORY', 3, 160)
+    assert window.resolve(120, 480, 7)['basis'] == 'PLANNER'
+    assert StopWindow(150, 160, None, window.historical).resolve(120, 480, None)['basis'] == 'ESTIMATE'
+    assert StopWindow(150, 155, 157, window.historical).resolve(120, 480, None)['duration_minutes'] == 7
+
+
+def test_recovery_history_requires_confirmation_and_prior_restart(scenario, db):
+    from app.services.telemetry_service import TelemetryService
+    client, flow, signal = scenario
+    alert, = ingest(client, signal(10, True), signal(11, False), signal(14, True))
+    path = f"/api/telemetry/alerts/{alert['id']}"
+    service = TelemetryService(db)
+    later = dict(alert, time=20)
+    assert not service._history(later)
+    preview = client.get(path+'/review').json()
+    assert client.post(path+'/event', json=confirmation(preview)).status_code < 300
+    assert service._history(later) == (3,)
+    for other in (dict(time=14), dict(resource_id='M1'), dict(source='WOKWI')):
+        assert not service._history({**later, **other})

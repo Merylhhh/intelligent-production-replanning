@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+from statistics import median_high
 
 from app.kpis.metrics import calculate
 from app.monitoring.policy import assess, proposed_event
@@ -16,6 +17,7 @@ class StopWindow:
     start: int
     last_stopped: int
     first_restart: int | None
+    historical: tuple[int, ...] = ()
 
     def resolve(self, configured: int, horizon: int, requested: int | None) -> dict:
         # Minutes are half-open. A negative signal at t covers at least [t,t+1).
@@ -23,9 +25,13 @@ class StopWindow:
         maximum = (self.first_restart if self.first_restart is not None else horizon) - self.start
         if requested is not None and not minimum <= requested <= maximum:
             raise ValueError("Durée incompatible avec les mesures ou l’horizon de production.")
+        comparable = [d for d in self.historical if d >= minimum]
         if self.first_restart is not None:
             suggested = maximum
             basis = 'RESTART'
+        elif len(comparable) >= 3:
+            suggested = median_high(comparable)
+            basis = 'HISTORY'
         else:
             suggested = max(configured, minimum)
             basis = 'ESTIMATE'
@@ -34,6 +40,7 @@ class StopWindow:
             basis = 'PLANNER'
         return dict(start=self.start, last_stopped=self.last_stopped, first_restart=self.first_restart,
                     minimum_minutes=minimum, maximum_minutes=maximum, configured_minutes=configured,
+                    history_count=len(comparable), suggested_minutes=suggested,
                     duration_minutes=duration, end=self.start + duration, basis=basis)
 
 
@@ -49,6 +56,7 @@ def review_policy(alert_id: str, alert: dict, window: StopWindow, factory: Facto
     evidence['review_id'] = sha256(snapshot).hexdigest()
     assumption = {
         'RESTART': 'Durée entre le signal d’arrêt et le premier signal de reprise.',
+        'HISTORY': 'Médiane supérieure des arrêts confirmés comparables avec reprise observée.',
         'ESTIMATE': 'Durée estimée en l’absence de reprise observée.',
         'PLANNER': 'Durée saisie par le planificateur dans les limites des mesures disponibles.',
     }[evidence['basis']]
