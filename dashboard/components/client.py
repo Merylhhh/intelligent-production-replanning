@@ -24,10 +24,19 @@ def api_url() -> str:
     return os.getenv('API_URL', 'http://127.0.0.1:8000').rstrip('/')
 
 
+@st.cache_resource
+def _local_client(url: str):
+    return httpx.Client(base_url=url, timeout=330, trust_env=False)
+
+
 def api(method: str, path: str, *, optional: bool = False, **kwargs):
     try:
-        with httpx.Client(base_url=api_url(),timeout=330) as client:
-            response = client.request(method,"/api"+path,**kwargs)
+        url = api_url()
+        if httpx.URL(url).host in ('127.0.0.1', 'localhost', '::1'):
+            response = _local_client(url).request(method, '/api'+path, **kwargs)
+        else:
+            with httpx.Client(base_url=url,timeout=330) as client:
+                response = client.request(method,"/api"+path,**kwargs)
         if optional and response.status_code == 404:
             return None
         if response.is_error:
