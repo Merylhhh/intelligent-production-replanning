@@ -46,5 +46,5 @@ def calculate(factory: Factory, plan: Plan, previous: Plan | None = None) -> dic
 
 
 def future_reward(kpis: dict) -> float:
-    """Score disponible pour une future integration RL, sans agent entraine."""
+    """Score commun au comparateur hybride et aux transitions terminales RL."""
     return -float(kpis["weighted_tardiness"])-0.1*kpis["makespan"]-10*(1-kpis["stability"])

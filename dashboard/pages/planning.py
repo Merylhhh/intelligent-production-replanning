@@ -170,6 +170,8 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
                     st.caption('Avis initial du DQN comparé à CP-SAT. FQI et PPO en observation.')
             else:
                 st.caption('Méthode choisie par le planificateur. Les agents restent en observation.')
+            if rl.get('window') == 2:
+                st.caption(f"Décision {rl['stage']} sur 4 · Modèles entraînés après deux perturbations.")
             st.write('RL tabulaire · ' + rl['reason'])
             if rl.get('scores'):
                 st.caption(f"Décision {rl['stage']} · {rl['support']} observations par méthode · {rl['version']}")

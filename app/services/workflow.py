@@ -82,6 +82,9 @@ class Workflow:
         # A production day starts at the planning origin and lasts 1440 minutes.
         resolved = self.session.scalars(select(EventRow.payload).where(EventRow.status=='RESOLVED'))
         stage = sum(p['time']//1440 == incident.time//1440 for p in resolved)
+        if stage >= 2:
+            from app.rl.continuation import advise
+            return {**context, **advise(stage, observe(factory, previous, incident))}
         advice = recommend(stage, factory, previous, incident)
         obs = advice.get('observation') or observe(factory, previous, incident)
         return {**context, **advice, 'dqn': shadow(stage, obs), 'ppo': ppo_shadow(stage, obs)}

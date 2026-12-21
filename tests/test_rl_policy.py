@@ -57,14 +57,14 @@ def test_shadow_selection_never_changes_requested_method(db, monkeypatch):
     flow.decide(ref['id'], True, 'Initial')
     monkeypatch.setitem(app.dependency_overrides, get_session, lambda: db)
     client = TestClient(app)
-    for index, (minute, machine, duration) in enumerate([(11,'M2',1),(150,'M3',30),(201,'M4',10)]):
+    for index, (minute, machine, duration) in enumerate([(11,'M2',1),(150,'M3',30),(201,'M4',10),(230,'M1',5),(260,'M2',5)]):
         event = client.post('/api/events', json=dict(type='MACHINE_DOWN', time=minute,
                                                     resource_id=machine, duration=duration)).json()
         path = f"/api/events/{event['id']}"
         advice = client.get(path+'/recommendation').json()
         assert db.scalar(select(func.count()).select_from(VersionRow)) == index+1
         assert advice['parent_id']==ref['id']
-        if index < 2:
+        if index < 4:
             assert advice['dqn']['method'] in selector.METHODS
             assert advice['ppo']['method'] in selector.METHODS
             assert sum(advice['ppo']['probabilities'].values()) == pytest.approx(1.)

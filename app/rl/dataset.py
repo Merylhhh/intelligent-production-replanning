@@ -27,6 +27,10 @@ def solve(f, prev, action):
 def episode(args):
     seed, split, profile, stress = args
     f, ref, first, second = day(seed, profile, stress)
+    return decision_tree(f, ref, first, second, seed, split, profile, stress)
+
+
+def decision_tree(f, ref, first, second, seed, split, profile, stress):
     updated, _ = apply_event(f, first, ref)
     state = observe(updated, ref, first)
     transitions = []

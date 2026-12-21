@@ -1,0 +1,89 @@
+{
+  "readings": 44,
+  "temperatures": {
+    "M1": 59.06,
+    "M2": 60.12,
+    "M3": 59.56,
+    "M4": 60.56
+  },
+  "variation": {
+    "M1": 0.02861,
+    "M2": 0.01511,
+    "M3": 0.0189,
+    "M4": 0.01
+  },
+  "orders": [
+    {
+      "id": "CSV-01",
+      "product_id": "P1",
+      "quantity": 40,
+      "received": 120,
+      "deadline": 450,
+      "priority": 5,
+      "status": "PENDING"
+    },
+    {
+      "id": "CSV-02",
+      "product_id": "P4",
+      "quantity": 60,
+      "received": 120,
+      "deadline": 520,
+      "priority": 3,
+      "status": "PENDING"
+    },
+    {
+      "id": "IMP-20261126-01",
+      "product_id": "P1",
+      "quantity": 40,
+      "received": 30,
+      "deadline": 270,
+      "priority": 5,
+      "status": "PENDING"
+    },
+    {
+      "id": "IMP-20261126-02",
+      "product_id": "P2",
+      "quantity": 60,
+      "received": 30,
+      "deadline": 330,
+      "priority": 8,
+      "status": "PENDING"
+    },
+    {
+      "id": "IMP-20261126-03",
+      "product_id": "P3",
+      "quantity": 50,
+      "received": 30,
+      "deadline": 450,
+      "priority": 4,
+      "status": "PENDING"
+    },
+    {
+      "id": "IMP-20261126-04",
+      "product_id": "P4",
+      "quantity": 80,
+      "received": 30,
+      "deadline": 510,
+      "priority": 6,
+      "status": "PENDING"
+    },
+    {
+      "id": "IMP-20261126-05",
+      "product_id": "P5",
+      "quantity": 45,
+      "received": 30,
+      "deadline": 390,
+      "priority": 10,
+      "status": "PENDING"
+    },
+    {
+      "id": "IMP-20261126-06",
+      "product_id": "P6",
+      "quantity": 70,
+      "received": 30,
+      "deadline": 630,
+      "priority": 3,
+      "status": "PENDING"
+    }
+  ]
+}
