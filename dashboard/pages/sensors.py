@@ -251,12 +251,19 @@ def sensors() -> None:
     else:
         _machine_panel(status, mqtt)
     readings = api('GET','/telemetry/readings',params={'limit':10000})
+    for sample in readings:
+        # Older captures predate the amplitude field. Derive it from all three axes for display.
+        axes = [sample.get(f'acceleration_{axis}_m_s2') for axis in 'xyz']
+        if sample.get('accel_amplitude') is None and None not in axes:
+            x,y,z = axes
+            sample['accel_amplitude'] = (x*x + y*y + (z-9.81)**2)**.5
     alerts = api('GET','/telemetry/alerts')
     linked = sum(bool(a.get('event_id')) for a in alerts)
     st.caption(f"Historique chargé à {datetime.now():%H:%M:%S} · {len(readings)} mesures · "
                f"{len(alerts)} alertes · {linked} événements liés. Cliquez sur Actualiser pour le mettre à jour.")
     with st.expander('Détail des sources et dernières mesures Wokwi enregistrées'):
         st.write(source_summary(status))
+        st.caption('Accélération dynamique calculée à partir des trois axes. Une cadence absente reste vide.')
         st.caption('WOKWI désigne le flux direct. Les captures Wokwi du connecteur sont stockées sous IMPORTED.')
         if any(map(is_wokwi, readings)):
             wokwi_overview(twin, status, readings)
