@@ -1,30 +1,11 @@
-# Wokwi direct MQTT (sketch fourni par Maryam)
+# Wokwi direct MQTT
 
-Ce circuit ESP32 sans composants externes publie quatre mesures synthétiques toutes
-les deux secondes sur `broker.hivemq.com:1883` :
-
-```text
-ipr-maryam-7391/machines/M1/metrics
-ipr-maryam-7391/machines/M2/metrics
-ipr-maryam-7391/machines/M3/metrics
-ipr-maryam-7391/machines/M4/metrics
-```
-
-Le JSON contient `machine`, `temperature`, `vibration`, `cycle_time` et `running`,
-au format accepté par le backend. En mode automatique, le sketch produit environ
-30 secondes de valeurs normales, puis 20 secondes d’un défaut tiré au hasard
-(thermique, vibration ou arrêt), avant le retour à la normale. Les commandes série
-permettent de choisir `t2`, `v3`, `s1`, `n` (normal) et `a` (automatique).
-
-Le firmware utilise des valeurs simulées et doit rester sur un broker de test public.
-L’API locale s’abonne directement ; ne lancer aucun bridge en parallèle.
-
-Pour reconstruire et lancer depuis la racine du dépôt :
+Le projet ESP32 fourni par Mounim publie une mesure par presse et par seconde sur
+`ipr-mounim-7391/machines/+/metrics` via HiveMQ. Les quatre presses sont simulées par le sketch.
+Pour démarrer depuis la racine du projet sous PowerShell, exécuter la commande suivante.
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\run_wokwi_four_demo.py --timeout-ms 280000
+.\.venv\Scripts\python.exe scripts/start_wokwi.py --direct
 ```
 
-Le launcher lit `WOKWI_CLI_TOKEN` depuis l’environnement ou `.env`, met à jour la
-copie locale et compile le firmware. Le projet Wokwi ouvert dans un navigateur doit
-être mis à jour séparément avec ce `sketch.ino` et `diagram.json`.
+Le [guide de pilotage](../../docs/PILOTAGE.md) décrit les modes CLI et navigateur, le câblage logiciel, les seuils et l’essai de rejet.

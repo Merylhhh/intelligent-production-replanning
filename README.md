@@ -1,5 +1,10 @@
 # Intelligent Production Replanning
 
+## Pilotage automatique Wokwi
+
+Voir le [guide de démarrage et de validation](docs/PILOTAGE.md). Pour lancer le mode direct avec la configuration locale, exécuter ` .\.venv\Scripts\python.exe scripts/start_wokwi.py --direct` depuis la racine. Seule la décision finale applique une proposition.
+
+
 ## Recuperer le projet et ses donnees
 
 ```powershell
