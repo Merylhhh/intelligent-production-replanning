@@ -50,7 +50,14 @@ def claim(session):
     current = flow.repo.current()
     previous = Plan.model_validate(current.plan) if current else None
     incident_ids = list(session.scalars(select(EventRow.id).where(EventRow.status=='ANALYZED')))
+    adjustment = event.analysis.get("adjustment")
+    if adjustment:
+        # Condition on the corrected duration, without rewriting the original evidence.
+        event = EventRow(id=event.id, payload={**event.payload,
+                         "duration":adjustment["new_end"]-event.payload["time"]})
     advice = flow._observe_rl(factory, current, previous, event, cumulative=True)
+    if adjustment:
+        advice["adjustment"] = adjustment
     from app.rl.workshop import advise
     from app.schemas.domain import EventInput
     advise(factory, previous, EventInput.model_validate(event.payload), advice)
@@ -58,6 +65,7 @@ def claim(session):
         select(VersionRow).where(VersionRow.basis_revision==factory.revision,
                                  VersionRow.state=='REJECTED'))}
     token = uuid4().hex
+    event = flow.repo.event(event.id)
     update(event, status='RUNNING', token=token, lease=time.time()+120)
     return dict(event_id=event.id, token=token, factory=factory, previous=previous,
                 parent=current.id if current else None, advice=advice, excluded=excluded,

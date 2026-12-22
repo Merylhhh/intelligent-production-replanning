@@ -138,4 +138,54 @@ def test_short_block_does_not_hide_confirmed_stop(db, factory):
     assert task and max(b.end for b in task['factory'].blocks)==120
     signal(db, 'M2', True, offset=10)
     signal(db, 'M2', False, offset=20)
-    assert len(factory.repo.load().blocks)==2
+    # Independent second failure after confirmed recovery, manual delay stays intact.
+    assert [b.end for b in factory.repo.load().blocks] == [15, 1, 120]
+
+
+def test_restart_invalidates_pending_version_only(db, factory):
+    signal(db, "M2")
+    solve(db)
+    first = overview(db)["version"]
+    signal(db, "M2", True, offset=2, count=2)
+    assert overview(db)["version"]["id"] == first["id"]
+    signal(db, "M2", True, offset=4, count=1)
+    assert overview(db)["status"] == "QUEUED"
+    with pytest.raises(ConflictError):
+        factory.decide(first["id"], True, "")
+    task, result = solve(db)
+    assert task["advice"]["adjustment"]["new_end"] == 1
+    assert result[0] and task["factory"].blocks[-1].end == 1
+
+
+def test_extension_and_repair_keep_past_and_require_approval(db, factory):
+    from app.models.entities import DetectorStateRow
+    from app.services.repair import extend_active
+    data = factory.repo.load()
+    data.now = 11
+    factory.repo.save(data)
+    def send(minute, running):
+        rows = [Reading(machine_id="M2", source="WOKWI", time=minute,
+                        timestamp=datetime.now(timezone.utc)+timedelta(seconds=minute+i),
+                        running=running, temperature_c=65) for i in range(3)]
+        TelemetryService(db).ingest(IngestRequest(readings=rows))
+    send(11, False)
+    solve(db)
+    accepted = overview(db)["version"]["id"]
+    factory.decide(accepted, True, "")
+    data = factory.repo.load()
+    data.now = 131
+    factory.repo.save(data)
+    extend_active(factory.repo, {"M2":db.get(DetectorStateRow, "M2:WOKWI")})
+    assert factory.repo.load().blocks[-1].end == 251
+    solve(db)
+    factory.decide(overview(db)["version"]["id"], True, "")
+    ref = factory.repo.current().id
+    data = factory.repo.load()
+    data.now = 136
+    factory.repo.save(data)
+    send(136, True)
+    assert factory.repo.current().id == ref
+    assert factory.repo.load().blocks[-1].end == 136
+    task, result = solve(db)
+    assert result[0] and not validate_plan(task["factory"], result[0], task["previous"])
+    assert task["advice"]["adjustment"]["reason"] == "RESTART"

@@ -44,7 +44,13 @@ def validate_plan(factory: Factory, plan: Plan, previous: Plan | None = None) ->
             if (task.start,task.machine_id,task.mold_id,task.duration) != (prior.start,prior.machine_id,prior.mold_id,prior.duration):
                 errors.append(f"Operation en cours deplacee : {op.id}")
             if task.end < prior.end:
-                errors.append(f"Operation en cours raccourcie : {op.id}")
+                # Only a released future pause can bring completion forward.
+                from app.optimizer.resources import frozen_tasks
+                revised = next(t for t in frozen_tasks(factory, previous) if t.operation_id == op.id)
+                def past(task):
+                    return [(p.start, min(factory.now, p.end)) for p in task.pauses if p.start < factory.now]
+                if not prior.pauses or task != revised or past(task) != past(prior):
+                    errors.append(f"Operation en cours raccourcie : {op.id}")
         else:
             if task.start < factory.now or pauses:
                 errors.append(f"Operation future antidatee ou interrompue : {op.id}")

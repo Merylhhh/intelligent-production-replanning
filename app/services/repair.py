@@ -1,0 +1,61 @@
+"""Revise only the block owned by a confirmed Wokwi stop, never an accepted plan."""
+from sqlalchemy import select
+
+from app.models.entities import EventRow, AlertRow
+from app.services.production_clock import refresh_resources
+
+
+def reconcile(flow, alert, *, restored):
+    repo = flow.repo
+    if not alert or not alert.event_id:
+        return
+    original = repo.event(alert.event_id)
+    index = original.analysis.get("block_index")
+    if index is None or original.analysis.get("source") != "WOKWI":
+        return
+    factory = repo.load()
+    if index >= len(factory.blocks):
+        return
+    block = factory.blocks[index]
+    if (block.resource_type != "machine" or block.resource_id != alert.payload["resource_id"]
+            or block.start != alert.payload["time"]):
+        return
+    old = block.end
+    if restored:
+        end = max(block.start + 1, factory.now)
+    else:
+        if old > factory.now:
+            return
+        end = min(factory.horizon, factory.now + alert.policy["duration"])
+    if end >= old and restored or end <= old and not restored:
+        return
+    block.end = end
+    factory.revision += 1
+    refresh_resources(factory)
+    repo.save(factory)
+    change = dict(reason="RESTART" if restored else "EXTENSION", minute=factory.now,
+                  old_end=old, new_end=end, revision=factory.revision)
+    original.analysis = {**original.analysis,
+                         "adjustments": [*original.analysis.get("adjustments", []), change]}
+    pending = list(flow.session.scalars(select(EventRow).where(EventRow.status=="ANALYZED")))
+    for other in pending:
+        if other.analysis.get("automation"):
+            other.analysis = {**other.analysis, "automation": {**other.analysis["automation"],
+                                                               "status":"SUPERSEDED"}}
+    # Preserve the original event, its estimate and every previously accepted decision.
+    event = original
+    if event.status == "RESOLVED":
+        event = EventRow(type=original.type, status="ANALYZED", payload=original.payload,
+                         analysis=dict(source="WOKWI", correction_of=original.id, automatic=True))
+        flow.session.add(event)
+    event.analysis = {**event.analysis, "revision":factory.revision, "replanning_required":True,
+                      "adjustment":change, "automation":{"status":"QUEUED", "attempt":1}}
+    flow.session.flush()
+
+
+def extend_active(repo, rows):
+    from app.services.workflow import Workflow
+    for row in rows.values():
+        run = row.state.get("wokwi_faults", {}).get("running", {})
+        if run.get("active") and run.get("alert_id"):
+            reconcile(Workflow(repo.session), repo.session.get(AlertRow, run["alert_id"]), restored=False)

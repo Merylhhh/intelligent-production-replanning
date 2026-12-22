@@ -61,6 +61,9 @@ def proposal(data):
     version = data['version']
     vid = version['id']
     advice = version['configuration']['rl']
+    if adjustment := advice.get("adjustment"):
+        label = "Reprise confirmée" if adjustment["reason"] == "RESTART" else "Arrêt prolongé"
+        st.info(f"{label} · fin d’indisponibilité révisée de la minute {adjustment['old_end']} à {adjustment['new_end']}.")
     observed = advice.get('workshop', {})
     down = [machine for machine in ('M1','M2','M3','M4') if observed.get('down_'+machine)]
     if down:

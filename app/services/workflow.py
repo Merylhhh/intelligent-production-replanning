@@ -86,7 +86,8 @@ class Workflow:
         incident = EventInput.model_validate(event.payload)
         # A production day starts at the planning origin and lasts 1440 minutes.
         resolved = self.session.scalars(select(EventRow.payload).where(EventRow.status=='RESOLVED',
-            EventRow.analysis['informational'].as_boolean().is_not(True)))
+            EventRow.analysis['informational'].as_boolean().is_not(True),
+            EventRow.analysis['correction_of'].as_string().is_(None)))
         stage = sum(p['time']//1440 == incident.time//1440 for p in resolved)
         if cumulative and stage >= 4:
             # Use the experimental pooled model on rolling pairs for live stops only.

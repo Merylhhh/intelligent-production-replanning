@@ -51,6 +51,8 @@ def advance(repo, stamp, config):
             factory.now += 1
             refresh_resources(factory)
             repo.save(factory)
+            from app.services.repair import extend_active
+            extend_active(repo, rows)
         credit %= seconds
     anchor.state = {**anchor.state, "clock": dict(watermark=watermark, credit=credit,
                                                  revision=revision, parent=parent)}

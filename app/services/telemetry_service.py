@@ -105,6 +105,12 @@ class TelemetryService:
                 if reading.source == "WOKWI" and "clock" in state.state:
                     result.state["clock"] = state.state["clock"]
                 state.last_reading_id,state.last_timestamp,state.state = reading.id,reading.timestamp,result.state
+            if reading.source == "WOKWI" and previous_state:
+                prior = previous_state.get("wokwi_faults", {}).get("running", {})
+                active = result.state.get("wokwi_faults", {}).get("running", {}).get("active")
+                if prior.get("active") and prior.get("alert_id") and not active:
+                    from app.services.repair import reconcile
+                    reconcile(self.flow, self.session.get(AlertRow, prior["alert_id"]), restored=True)
             for observation in result.alerts:
                 policy = self._policy(observation,request.config,
                                       allow_sensor_stop_chain=reading.source=='WOKWI' or request.policy_mode=='AUTO_STOP')
@@ -276,7 +282,8 @@ class TelemetryService:
                           'metric':alert.payload.get('metric'),'value':alert.payload.get('value'),
                           'threshold':alert.payload.get('threshold'),'severity':alert.payload.get('severity')}
         if automatic and alert.payload['source'] == 'WOKWI' and alert.payload['type'] == 'SENSOR_STOP':
-            event.analysis = {**event.analysis, 'automation': {'status':'QUEUED','attempt':1}}
+            event.analysis = {**event.analysis, "block_index":len(self.flow.repo.load().blocks)-1,
+                              'automation': {'status':'QUEUED','attempt':1}}
         if 'stop_review' in policy:
             event.analysis = {**event.analysis, 'stop_review': policy['stop_review']}
         alert.event_id = result['id']
@@ -292,6 +299,17 @@ class TelemetryService:
         return row
 
     def _history(self, alert: dict) -> tuple[int, ...]:
+        if alert["source"] == "WOKWI":
+            # Only confirmed recoveries with a positive planning interval are training evidence.
+            events = self.session.scalars(select(EventRow).where(
+                EventRow.analysis["source"].as_string()=="WOKWI",
+                EventRow.payload["resource_id"].as_string()==alert["resource_id"],
+                EventRow.payload["time"].as_integer() < alert["time"],
+                EventRow.analysis["adjustments"].is_not(None)
+            ).order_by(EventRow.created_at.desc()).limit(20))
+            return tuple(c["minute"]-e.payload["time"] for e in events
+                         for c in e.analysis["adjustments"] if c["reason"]=="RESTART"
+                         and c["minute"] > e.payload["time"])
         # Count confirmed incidents only. Idle intervals and planned durations are not repairs.
         reading = SensorReadingRow
         start = AlertRow.payload['time'].as_integer()
