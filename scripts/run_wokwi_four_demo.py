@@ -18,7 +18,7 @@ CLI = ROOT / 'outputs' / 'wokwi-tools' / 'wokwi-cli.exe'
 def prepare_project():
     if not PROJECT.exists():
         PROJECT.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(SOURCE, PROJECT)
+        shutil.copytree(SOURCE, PROJECT, ignore=shutil.ignore_patterns(".pio"))
     # Refresh generated projects too; stale output projects may contain an older topic/payload.
     for name in ('sketch.ino', 'platformio.ini', 'diagram.json', 'wokwi.toml'):
         shutil.copyfile(SOURCE / name, PROJECT / name)
@@ -37,7 +37,8 @@ def prepare_project():
                     continue
                 try:
                     mapped_root = Path(drive + '\\')
-                    env['PLATFORMIO_CORE_DIR'] = str(mapped_root / 'outputs' / 'pio')
+                    if (ROOT/'outputs/pio/packages/framework-arduinoespressif32').exists():
+                        env['PLATFORMIO_CORE_DIR'] = str(mapped_root / 'outputs' / 'pio')
                     short_project = str(mapped_root / 'outputs' / 'wokwi-four-machines')
                     return subprocess.run(command + ['-d', short_project],
                                           cwd=str(mapped_root), env=env).returncode
@@ -45,7 +46,8 @@ def prepare_project():
                     subprocess.run(['subst', drive, '/D'], capture_output=True, check=False)
         print('Unable to create a temporary short drive for the Windows ESP32 compiler.', file=sys.stderr)
         return 1
-    env.setdefault('PLATFORMIO_CORE_DIR', str(ROOT / 'outputs' / 'pio'))
+    if (ROOT/'outputs/pio/packages/framework-arduinoespressif32').exists():
+        env.setdefault('PLATFORMIO_CORE_DIR', str(ROOT / 'outputs' / 'pio'))
     return subprocess.run(command + ['-d', str(PROJECT)], cwd=ROOT, env=env).returncode
 
 
@@ -74,7 +76,8 @@ def main():
         return 2
     try:
         env = dict(os.environ, WOKWI_CLI_TOKEN=token)
-        return subprocess.run([str(CLI), str(PROJECT), '--timeout', str(args.timeout_ms)],
+        return subprocess.run([str(CLI), str(PROJECT), '--timeout', str(args.timeout_ms),
+                               '--timeout-exit-code', '0'],
                               cwd=ROOT, env=env).returncode
     except KeyboardInterrupt:
         print('Demonstration stopped.')

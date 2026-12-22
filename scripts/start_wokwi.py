@@ -118,21 +118,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_replay_arguments(parser, default_minutes=4)
     parser.add_argument('--no-browser', action='store_true')
+    direct = parser.add_mutually_exclusive_group()
+    direct.add_argument('--direct', action='store_true', help='Pilotage automatique par MQTT et Wokwi CLI')
+    direct.add_argument('--listen-only', action='store_true', help='MQTT avec Wokwi dans le navigateur')
     args = parser.parse_args()
+    automatic = args.direct or args.listen_only
     faults = parse_faults(parser, args)
-    if not (os.environ.get('WOKWI_CLI_TOKEN') or dotenv_values(ROOT / '.env').get('WOKWI_CLI_TOKEN')):
+    if not args.listen_only and not (os.environ.get('WOKWI_CLI_TOKEN') or dotenv_values(ROOT / '.env').get('WOKWI_CLI_TOKEN')):
         print('WOKWI_CLI_TOKEN manquant dans .env ou dans l environnement.', file=sys.stderr)
         return 2
-    if not (ROOT / 'outputs/wokwi-tools/wokwi-cli.exe').is_file():
+    if not args.listen_only and not (ROOT / 'outputs/wokwi-tools/wokwi-cli.exe').is_file():
         print('Wokwi CLI manquant dans outputs/wokwi-tools.', file=sys.stderr)
         return 2
     if not start_existing_database():
         print('PostgreSQL indisponible. Verifier Docker Desktop et le conteneur production-replanning-db.', file=sys.stderr)
         return 2
+    def ready(url):
+        if not compatible_api(url):
+            return False
+        if not automatic:
+            return True
+        return httpx.get(url+'/api/automation/live', timeout=5, trust_env=False).is_success
+
     api = 'http://127.0.0.1:8000'
-    if not compatible_api(api):
+    if not ready(api):
         api = 'http://127.0.0.1:18080'
-    if not compatible_api(api):
+    if not ready(api):
         port = 18080
         with socket.socket() as sock:
             try:
@@ -142,7 +153,7 @@ def main():
         api = f'http://127.0.0.1:{port}'
         print('Demarrage d une API compatible sur un port local disponible...', flush=True)
         proc = start_detached([sys.executable, '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', str(port)], 'api')
-        if not wait_for(lambda: compatible_api(api), proc):
+        if not wait_for(lambda: ready(api), proc):
             proc.terminate()
             print('API ou base indisponible. Voir outputs/wokwi-launch/api.log.', file=sys.stderr)
             return 2
@@ -160,9 +171,17 @@ def main():
             print('Dashboard indisponible. Voir outputs/wokwi-launch/dashboard.log.', file=sys.stderr)
             return 2
     dashboard = f'http://127.0.0.1:{dashboard_port}'
+    if automatic:
+        dashboard += '/?pilotage=1'
     print(f'Dashboard : {dashboard}', flush=True)
     if not args.no_browser:
         webbrowser.open(dashboard)
+    if args.listen_only:
+        print('Écoute MQTT active. Lancer le projet direct_mqtt dans Wokwi.')
+        return 0
+    if args.direct:
+        return subprocess.call([sys.executable, str(ROOT/'scripts/run_wokwi_four_demo.py'),
+                                '--api', api+'/api'], cwd=ROOT)
     code = run_replay(api + '/api', args.minutes, faults=faults, seed=args.seed,
                       policy_mode=args.policy_mode)
     if code:
