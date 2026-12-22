@@ -2,7 +2,7 @@
 from datetime import datetime,timedelta,timezone
 from sqlalchemy import select,func
 from sqlalchemy.orm import Session
-from app.models.entities import SensorReadingRow,DetectorStateRow,AlertRow
+from app.models.entities import EventRow,SensorReadingRow,DetectorStateRow,AlertRow
 from app.schemas.domain import Plan
 from app.schemas.telemetry import Reading,IngestRequest,SensorSimulation,MonitorConfig,with_acceleration_amplitude
 from app.schemas.telemetry import StopConfirmation
@@ -105,7 +105,7 @@ class TelemetryService:
                 state.last_reading_id,state.last_timestamp,state.state = reading.id,reading.timestamp,result.state
             for observation in result.alerts:
                 policy = self._policy(observation,request.config,
-                                      allow_sensor_stop_chain=request.policy_mode=='AUTO_STOP')
+                                      allow_sensor_stop_chain=reading.source=='WOKWI' or request.policy_mode=='AUTO_STOP')
                 alert = AlertRow(reading_id=reading.id,dedup_key=f'{reading.id}:{observation["type"]}',
                                  payload={**observation,'monitor_config':config},policy=policy)
                 self.session.add(alert)
@@ -119,7 +119,20 @@ class TelemetryService:
                     faults[episode_key]=episode
                     detector_state.state={**updated_state,'wokwi_faults':faults}
                 eligible_sensor_event = reading.source in {'WOKWI','GENERATOR'} and policy['status'] in {'READY','REVIEW_REQUIRED','NO_IMPACT'}
-                if (request.policy_mode=='AUTO_STOP' and policy['automatic_allowed']) or eligible_sensor_event:
+                if reading.source == 'WOKWI' and observation['type'] != 'SENSOR_STOP':
+                    # Preserve a trace without introducing a spurious machine block.
+                    warning = EventRow(type=observation['type'], status='RESOLVED',
+                        payload=observation, analysis=dict(informational=True, source='WOKWI', origin='SENSOR_POLICY',
+                        metric=observation['metric'], severity=observation['severity'],
+                        affected_operations=[], replanning_required=False,
+                        reason="Avertissement capteur sans arrêt confirmé."))
+                    self.session.add(warning)
+                    self.session.flush()
+                    alert.event_id = warning.id
+                    alert.policy = dict(policy, status='WARNING', automatic_allowed=False,
+                                        requires_confirmation=False, requires_replanning=False,
+                                        reason=warning.analysis['reason'])
+                elif (request.policy_mode=='AUTO_STOP' and policy['automatic_allowed']) or eligible_sensor_event:
                     self._create_event(alert,policy,automatic=True)
                 alerts.append(alert)
             created += 1
@@ -150,6 +163,9 @@ class TelemetryService:
             measurements['temperature'] = (val, threshold, True, clear, severity)
         observations = []
         for metric, (value, threshold, high, clear, severity) in measurements.items():
+            if ((metric == 'vibration' and reading.vibration_mm_s is None)
+                    or (metric == 'running' and reading.running is None)):
+                continue
             episode = dict(faults.get(metric, {}))
             episode['high_count'] = episode.get('high_count', 0) + 1 if high else 0
             episode['clear_count'] = episode.get('clear_count', 0) + 1 if clear else 0
@@ -257,6 +273,8 @@ class TelemetryService:
                           'policy_reason':policy['reason'],'assumption':policy['assumption'],
                           'metric':alert.payload.get('metric'),'value':alert.payload.get('value'),
                           'threshold':alert.payload.get('threshold'),'severity':alert.payload.get('severity')}
+        if automatic and alert.payload['source'] == 'WOKWI' and alert.payload['type'] == 'SENSOR_STOP':
+            event.analysis = {**event.analysis, 'automation': {'status':'QUEUED','attempt':1}}
         if 'stop_review' in policy:
             event.analysis = {**event.analysis, 'stop_review': policy['stop_review']}
         alert.event_id = result['id']
