@@ -11,13 +11,16 @@ MODEL = Path(__file__).with_name('ppo.json')
 
 
 class PPO:
-    def __init__(self, data):
-        if (data['schema'] != 'ppo-v1' or tuple(data['features']) != FEATURES
-                or tuple(data['actions']) != METHODS):
+    def __init__(self, data, extra=(), actions=METHODS):
+        self.actions = tuple(actions)
+        self.extra = tuple(extra)
+        features = FEATURES + self.extra
+        if (data['schema'] != 'ppo-v1' or tuple(data['features']) != features
+                or tuple(data['actions']) != self.actions):
             raise ValueError('Incompatible PPO model')
         self.version = data['version']
-        shapes = {'mean': (len(FEATURES),), 'std': (len(FEATURES),)}
-        widths = (len(FEATURES), HIDDEN, HIDDEN, len(METHODS))
+        shapes = {'mean': (len(features),), 'std': (len(features),)}
+        widths = (len(features), HIDDEN, HIDDEN, len(self.actions))
         for i, (a, b) in enumerate(zip(widths, widths[1:])):
             shapes[f'actor.{2*i}.weight'] = (b,a)
             shapes[f'actor.{2*i}.bias'] = (b,)
@@ -42,8 +45,8 @@ class PPO:
             return weights/weights.sum(axis=-1, keepdims=True)
 
     def advise(self, stage, obs):
-        p = self.probabilities(encode(stage, obs))
-        return dict(method=METHODS[int(p.argmax())], probabilities=dict(zip(METHODS, p.tolist())),
+        p = self.probabilities(encode(stage, obs, self.extra))
+        return dict(method=self.actions[int(p.argmax())], probabilities=dict(zip(self.actions, p.tolist())),
                     version=self.version, fallback=False)
 
 

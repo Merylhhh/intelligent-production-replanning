@@ -12,18 +12,19 @@ from app.rl.ppo import PPO
 from app.rl.selector import METHODS
 
 
-def network(outputs):
-    return nn.Sequential(nn.Linear(len(FEATURES), HIDDEN), nn.Tanh(),
+def network(outputs, width=len(FEATURES)):
+    return nn.Sequential(nn.Linear(width, HIDDEN), nn.Tanh(),
                          nn.Linear(HIDDEN, HIDDEN), nn.Tanh(), nn.Linear(HIDDEN, outputs))
 
 
 class Agent(nn.Module):
-    def __init__(self, inputs):
+    def __init__(self, inputs, extra=(), actions=METHODS):
+        self.extra, self.actions = extra, actions
         super().__init__()
         self.register_buffer('mean', inputs.mean(0))
         self.register_buffer('std', inputs.std(0, unbiased=False).clamp_min(.1))
-        self.actor = network(len(METHODS))
-        self.critic = network(1)
+        self.actor = network(len(actions), inputs.shape[-1])
+        self.critic = network(1, inputs.shape[-1])
         nn.init.orthogonal_(self.actor[-1].weight, gain=.01)
         nn.init.zeros_(self.actor[-1].bias)
 
@@ -35,7 +36,7 @@ class Agent(nn.Module):
         params = {k:v.tolist() for k,v in self.state_dict().items() if not k.startswith('critic.')}
         digest = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:12]
         return dict(schema='ppo-v1', version='ppo-'+digest, params=params,
-                    features=list(FEATURES), actions=list(METHODS))
+                    features=list(FEATURES+self.extra), actions=list(self.actions))
 
 
 @torch.no_grad()
@@ -63,28 +64,28 @@ def clipped_loss(ratio, advantage):
     return -torch.minimum(ratio*advantage, ratio.clamp(.8,1.2)*advantage).mean()
 
 
-def train(train_days, validation_days, updates=250, seeds=(11,42,97)):
+def train(train_days, validation_days, updates=250, seeds=(11,42,97), *, extra=(), actions=METHODS):
     if {d['seed'] for d in train_days} & {d['seed'] for d in validation_days}:
         raise ValueError('Overlapping splits')
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    x, r = replay(train_days, 'train')
-    val = replay(validation_days, 'validation')
+    x, r = replay(train_days, 'train', extra, actions)
+    val = replay(validation_days, 'validation', extra, actions)
     best, history = None, []
     for seed in seeds:
         torch.manual_seed(seed)
-        agent = Agent(x.flatten(0,1))
+        agent = Agent(x.flatten(0,1), extra, actions)
         optimizer = torch.optim.Adam(agent.parameters(), lr=.0005, eps=1e-5)
         for step in range(1, updates+1):
             ids = torch.randint(len(x), (512,))
-            states, actions, old_log, values, returns = rollout(agent, x[ids], r[ids])
+            states, sampled_actions, old_log, values, returns = rollout(agent, x[ids], r[ids])
             targets = returns/SCALE
             adv = targets-values
             adv = (adv-adv.mean())/(adv.std()+1e-8)
             for _ in range(4):
                 for batch in torch.randperm(len(states)).split(256):
                     dist, value = agent(states[batch])
-                    ratio = (dist.log_prob(actions[batch])-old_log[batch]).exp()
+                    ratio = (dist.log_prob(sampled_actions[batch])-old_log[batch]).exp()
                     loss = (clipped_loss(ratio, adv[batch]) + .5*(targets[batch]-value).square().mean()
                             - .01*dist.entropy().mean())
                     optimizer.zero_grad()
@@ -98,6 +99,6 @@ def train(train_days, validation_days, updates=250, seeds=(11,42,97)):
                 if best is None or entry['validation_score'] > best['validation_score']:
                     best, checkpoint = entry, agent.export()
                     with torch.no_grad():
-                        np.testing.assert_allclose(PPO(checkpoint).probabilities(val[0].numpy()),
+                        np.testing.assert_allclose(PPO(checkpoint, extra, actions).probabilities(val[0].numpy()),
                             agent(val[0])[0].probs.numpy(), atol=1e-5)
     return checkpoint, best, history

@@ -29,18 +29,21 @@ def key(obs, detailed):
 class Policy(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, extra='forbid')
     version: str
+    actions: tuple[str, ...] = METHODS
     detailed: bool
     tables: list[dict[str, dict[str, float]]] = Field(min_length=2, max_length=2)
     support: list[dict[str, int]] = Field(min_length=2, max_length=2)
 
     @model_validator(mode='after')
     def compatible(self):
+        if self.actions not in (METHODS, (*METHODS, 'GA')):
+            raise ValueError('Unsupported actions')
         if not self.version.startswith('ipr-q1-'):
             raise ValueError('Unknown model schema')
         for table, counts in zip(self.tables, self.support):
             if not table or table.keys() != counts.keys():
                 raise ValueError('Incomplete state coverage')
-            if any(set(q) != set(METHODS) or counts[k] < 1 for k, q in table.items()):
+            if any(set(q) != set(self.actions) or counts[k] < 1 for k, q in table.items()):
                 raise ValueError('Invalid action table')
         return self
 
@@ -50,7 +53,7 @@ class Policy(BaseModel):
         state = key(obs, self.detailed)
         q = self.tables[stage].get(state)
         return dict(version=self.version, stage=stage+1, state=state, observation=obs,
-                    method=max(METHODS, key=q.get) if q else 'EDD', fallback=not q,
+                    method=max(self.actions, key=q.get) if q else 'EDD', fallback=not q,
                     support=self.support[stage].get(state, 0), scores=q or {},
                     reason='Meilleur score attendu' if q else 'État inconnu, repli EDD')
 

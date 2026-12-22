@@ -1,0 +1,273 @@
+{
+  "splits": {
+    "train": [
+      2100000,
+      1000
+    ],
+    "validation": [
+      2200000,
+      200
+    ],
+    "test": [
+      2300000,
+      200
+    ]
+  },
+  "actions": [
+    "EDD",
+    "ATC",
+    "CP-SAT",
+    "GA"
+  ],
+  "validation": {
+    "FQI": {
+      "score": -446.607164,
+      "detailed": false
+    },
+    "DQN": {
+      "seed": 11,
+      "step": 2000,
+      "loss": 1.0403426885604858,
+      "score": -442.60238956451417
+    },
+    "PPO": {
+      "seed": 11,
+      "update": 120,
+      "validation_score": -447.1549058914185
+    }
+  },
+  "test": {
+    "FQI": {
+      "score": -548.690298,
+      "stability": 0.736005,
+      "seconds": 0.132512,
+      "tardiness": 318.88,
+      "makespan": 421.315,
+      "on_time": 0.918965,
+      "utilization": 0.768263,
+      "p95_seconds": 0.228741,
+      "fallbacks": 0,
+      "choices": {
+        "EDD": 0,
+        "ATC": 0,
+        "CP-SAT": 79,
+        "GA": 321
+      },
+      "version": "ipr-q1-c83c0ae7061b"
+    },
+    "DQN3": {
+      "score": -552.362918,
+      "stability": 0.79791,
+      "seconds": 0.01783,
+      "tardiness": 314.125,
+      "makespan": 446.655,
+      "on_time": 0.922472,
+      "utilization": 0.716649,
+      "p95_seconds": 0.044367,
+      "fallbacks": 0,
+      "choices": {
+        "EDD": 171,
+        "ATC": 2,
+        "CP-SAT": 227,
+        "GA": 0
+      },
+      "version": "dqn-8e7782aa01e8"
+    },
+    "DQN": {
+      "score": -548.31625,
+      "stability": 0.734554,
+      "seconds": 0.064453,
+      "tardiness": 315.515,
+      "makespan": 428.325,
+      "on_time": 0.918305,
+      "utilization": 0.751685,
+      "p95_seconds": 0.227548,
+      "fallbacks": 0,
+      "choices": {
+        "EDD": 137,
+        "ATC": 83,
+        "CP-SAT": 61,
+        "GA": 119
+      },
+      "version": "dqn-687c5247be39"
+    },
+    "PPO": {
+      "score": -550.632632,
+      "stability": 0.732198,
+      "seconds": 0.120825,
+      "tardiness": 320.385,
+      "makespan": 422.115,
+      "on_time": 0.917775,
+      "utilization": 0.767195,
+      "p95_seconds": 0.245006,
+      "fallbacks": 0,
+      "choices": {
+        "EDD": 15,
+        "ATC": 27,
+        "CP-SAT": 117,
+        "GA": 241
+      },
+      "version": "ppo-f5c1cf567268"
+    },
+    "EDD": {
+      "score": -599.176149,
+      "stability": 0.791193,
+      "seconds": 0.002295,
+      "tardiness": 343.25,
+      "makespan": 448.67,
+      "on_time": 0.917069,
+      "utilization": 0.712644,
+      "p95_seconds": 0.004484,
+      "fallbacks": 0,
+      "choices": {
+        "EDD": 400,
+        "ATC": 0,
+        "CP-SAT": 0,
+        "GA": 0
+      }
+    },
+    "ATC": {
+      "score": -600.689747,
+      "stability": 0.718173,
+      "seconds": 0.002137,
+      "tardiness": 338.735,
+      "makespan": 430.415,
+      "on_time": 0.910472,
+      "utilization": 0.750202,
+      "p95_seconds": 0.004182,
+      "fallbacks": 0,
+      "choices": {
+        "EDD": 0,
+        "ATC": 400,
+        "CP-SAT": 0,
+        "GA": 0
+      }
+    },
+    "CP-SAT": {
+      "score": -548.426107,
+      "stability": 0.815852,
+      "seconds": 0.030021,
+      "tardiness": 315.37,
+      "makespan": 444.975,
+      "on_time": 0.920805,
+      "utilization": 0.720612,
+      "p95_seconds": 0.068659,
+      "fallbacks": 0,
+      "choices": {
+        "EDD": 0,
+        "ATC": 0,
+        "CP-SAT": 400,
+        "GA": 0
+      }
+    },
+    "GA": {
+      "score": -549.953231,
+      "stability": 0.733255,
+      "seconds": 0.153275,
+      "tardiness": 320.165,
+      "makespan": 419.635,
+      "on_time": 0.918191,
+      "utilization": 0.771641,
+      "p95_seconds": 0.246595,
+      "fallbacks": 0,
+      "choices": {
+        "EDD": 0,
+        "ATC": 0,
+        "CP-SAT": 0,
+        "GA": 400
+      }
+    }
+  },
+  "paired_vs_cp_sat": {
+    "FQI": {
+      "wins": 94,
+      "ties": 73,
+      "losses": 33,
+      "delta": -0.264190409891325,
+      "ci95": [
+        -19.919675864004997,
+        22.203516094642833
+      ]
+    },
+    "DQN3": {
+      "wins": 27,
+      "ties": 133,
+      "losses": 40,
+      "delta": -3.9368108817574763,
+      "ci95": [
+        -17.153443746565223,
+        9.943150007710525
+      ]
+    },
+    "DQN": {
+      "wins": 74,
+      "ties": 72,
+      "losses": 54,
+      "delta": 0.10985739190139383,
+      "ci95": [
+        -19.95905696982728,
+        23.51824742381388
+      ]
+    },
+    "PPO": {
+      "wins": 88,
+      "ties": 72,
+      "losses": 40,
+      "delta": -2.2065247613872634,
+      "ci95": [
+        -21.92244949011287,
+        20.325176630846517
+      ]
+    },
+    "EDD": {
+      "wins": 46,
+      "ties": 88,
+      "losses": 66,
+      "delta": -50.75004188971674,
+      "ci95": [
+        -89.47861192377906,
+        -17.909260701528844
+      ]
+    },
+    "ATC": {
+      "wins": 61,
+      "ties": 42,
+      "losses": 97,
+      "delta": -52.26363971517032,
+      "ci95": [
+        -83.85895438140598,
+        -22.581676226589977
+      ]
+    },
+    "CP-SAT": {
+      "wins": 0,
+      "ties": 200,
+      "losses": 0,
+      "delta": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "GA": {
+      "wins": 98,
+      "ties": 68,
+      "losses": 34,
+      "delta": -1.5271239680677484,
+      "ci95": [
+        -21.24805226326371,
+        21.05008838404627
+      ]
+    }
+  },
+  "dqn4_vs_dqn3": {
+    "wins": 78,
+    "ties": 85,
+    "losses": 37,
+    "delta": 4.046668273658871,
+    "ci95": [
+      -16.77835298055978,
+      27.85362945912591
+    ]
+  }
+}

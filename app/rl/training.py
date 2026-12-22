@@ -6,7 +6,7 @@ from statistics import mean, quantiles
 from app.rl.selector import Policy, METHODS, key
 
 
-def fit(days, detailed=False):
+def fit(days, detailed=False, *, actions=METHODS):
     tables, support = [{}, {}], [{}, {}]
     for stage in (1, 0):
         samples = defaultdict(lambda: defaultdict(list))
@@ -20,18 +20,18 @@ def fit(days, detailed=False):
                 if stage == 0:
                     q += max(tables[1][key(row['next_state'], detailed)].values())
                 samples[key(row['state'], detailed)][row['action']].append(q)
-        for state, actions in samples.items():
-            tables[stage][state] = {a: mean(values) for a, values in actions.items()}
-            support[stage][state] = len(actions['EDD'])
+        for state, grouped in samples.items():
+            tables[stage][state] = {a: mean(values) for a, values in grouped.items()}
+            support[stage][state] = len(grouped['EDD'])
     digest = sha256(json.dumps([tables, support], sort_keys=True).encode()).hexdigest()[:12]
-    return Policy(version='ipr-q1-'+digest, detailed=detailed, tables=tables, support=support)
+    return Policy(actions=actions, version='ipr-q1-'+digest, detailed=detailed, tables=tables, support=support)
 
 
-def evaluate(model, days):
+def evaluate(model, days, *, actions=METHODS):
     outcomes = defaultdict(list)
     for day in days:
         paths = {(t['parent'], t['action']): t for t in day['transitions']}
-        for strategy in (*METHODS, 'duration', 'RL'):
+        for strategy in (*actions, 'duration', 'RL'):
             state = paths[None, 'EDD']['state']
             parent = None
             path = []
@@ -61,6 +61,6 @@ def evaluate(model, days):
         times = [r['seconds'] for r in rows]
         values['p95_seconds'] = round(quantiles(times,n=100,method='inclusive')[94] if len(times)>1 else times[0], 6)
         values['fallbacks'] = sum(r['fallback'] for r in rows)
-        values['choices'] = {a: sum(r['actions'].count(a) for r in rows) for a in METHODS}
+        values['choices'] = {a: sum(r['actions'].count(a) for r in rows) for a in actions}
         summary[name] = values
     return summary, outcomes

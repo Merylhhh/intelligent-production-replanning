@@ -11,14 +11,15 @@ from app.rl.selector import METHODS
 
 
 class Network(nn.Module):
-    def __init__(self, inputs):
+    def __init__(self, inputs, actions=METHODS):
+        self.actions = actions
         super().__init__()
         self.register_buffer('mean', inputs.mean(0))
         self.register_buffer('std', inputs.std(0, unbiased=False).clamp_min(.1))
         self.first = nn.Linear(inputs.shape[-1], HIDDEN)
         self.second = nn.Linear(HIDDEN, HIDDEN)
         self.value = nn.Linear(HIDDEN, 1)
-        self.advantage = nn.Linear(HIDDEN, len(METHODS))
+        self.advantage = nn.Linear(HIDDEN, len(self.actions))
 
     def forward(self, x):
         h = self.second(self.first((x-self.mean)/self.std).relu()).relu()
@@ -29,33 +30,34 @@ class Network(nn.Module):
         params = {k:v.tolist() for k, v in self.state_dict().items()}
         identifier = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:12]
         return dict(schema='dueling-v1', version='dqn-'+identifier, features=list(FEATURES + extra),
-                    actions=list(METHODS), scale=SCALE, params=params)
+                    actions=list(self.actions), scale=SCALE, params=params)
 
 
-def replay(days, split, extra=()):
-    # Each row holds the three outcomes for a common state. Sample complete
+def replay(days, split, extra=(), actions=METHODS):
+    n = len(actions)
+    # Each row holds all outcomes for a common state. Sample complete
     # action groups together to reduce noise from the random second incident.
     x, rewards = [], []
     for day in days:
         if day['split'] != split:
             raise ValueError('Unexpected data split')
         paths = {(r['parent'], r['action']): r for r in day['transitions']}
-        if len(paths) != 12 or len(day['transitions']) != 12:
+        if len(paths) != n*(n+1) or len(day['transitions']) != n*(n+1):
             raise ValueError('Incomplete action tree')
-        for parent in (None, *METHODS):
-            rows = [paths[parent, a] for a in METHODS]
+        for parent in (None, *actions):
+            rows = [paths[parent, a] for a in actions]
             state = rows[0]['state']
             terminal = parent is not None
             if any(r['state'] != state or r['done'] != terminal for r in rows):
                 raise ValueError('Inconsistent action tree')
             for r in rows:
-                expected = None if terminal else paths[r['action'], METHODS[0]]['state']
+                expected = None if terminal else paths[r['action'], actions[0]]['state']
                 if r['next_state'] != expected:
                     raise ValueError('Mismatched successor')
             x.append(encode(int(terminal), state, extra))
             rewards.append([r['reward'] for r in rows])
-    return (torch.from_numpy(np.stack(x)).reshape(-1,4,len(FEATURES + extra)),
-            torch.tensor(rewards, dtype=torch.float32).reshape(-1,4,3))
+    return (torch.from_numpy(np.stack(x)).reshape(-1,n+1,len(FEATURES + extra)),
+            torch.tensor(rewards, dtype=torch.float32).reshape(-1,n+1,n))
 
 
 @torch.no_grad()
@@ -78,17 +80,17 @@ def score(net, data):
     return (r[i, 0, a] + r[i, a+1, b]).double().mean().item()
 
 
-def train(train_days, validation_days, steps=3000, seeds=(11, 42, 97), *, extra=()):
+def train(train_days, validation_days, steps=3000, seeds=(11, 42, 97), *, extra=(), actions=METHODS):
     if {d['seed'] for d in train_days} & {d['seed'] for d in validation_days}:
         raise ValueError('Overlapping train/validation seeds')
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
-    x, r = replay(train_days, 'train', extra)
-    validation = replay(validation_days, 'validation', extra)
+    x, r = replay(train_days, 'train', extra, actions)
+    validation = replay(validation_days, 'validation', extra, actions)
     best, history = None, []
     for seed in seeds:
         torch.manual_seed(seed)
-        online = Network(x.flatten(0,1))
+        online = Network(x.flatten(0,1), actions)
         frozen = deepcopy(online).requires_grad_(False)
         optimizer = torch.optim.AdamW(online.parameters(), lr=.001)
         for step in range(1, steps+1):
@@ -107,6 +109,6 @@ def train(train_days, validation_days, steps=3000, seeds=(11, 42, 97), *, extra=
                 if best is None or entry['score'] > best['score']:
                     best, checkpoint = entry, online.export(extra)
                     sample = validation[0].numpy()
-                    np.testing.assert_allclose(DQN(checkpoint, extra).scores(sample),
+                    np.testing.assert_allclose(DQN(checkpoint, extra, actions).scores(sample),
                         online(validation[0]).detach().numpy()*SCALE, atol=.001, rtol=1e-5)
     return checkpoint, best, history

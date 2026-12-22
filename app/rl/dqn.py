@@ -30,16 +30,17 @@ def encode(stage, obs, extra=()):
 
 
 class DQN:
-    def __init__(self, data, extra=()):
+    def __init__(self, data, extra=(), actions=METHODS):
+        self.actions = tuple(actions)
         self.extra = tuple(extra)
         features = FEATURES + self.extra
         if (data['schema'] != 'dueling-v1' or tuple(data['features']) != features
-                or tuple(data['actions']) != METHODS or data['scale'] != SCALE):
+                or tuple(data['actions']) != self.actions or data['scale'] != SCALE):
             raise ValueError('Incompatible DQN checkpoint')
         self.version = data['version']
         shapes = {'mean': (len(features),), 'std': (len(features),)}
         for name, n, m in [('first', len(features), HIDDEN), ('second', HIDDEN, HIDDEN),
-                           ('value', HIDDEN, 1), ('advantage', HIDDEN, len(METHODS))]:
+                           ('value', HIDDEN, 1), ('advantage', HIDDEN, len(self.actions))]:
             shapes[name+'.weight'] = (m, n)
             shapes[name+'.bias'] = (m,)
         self.params = {}
@@ -66,7 +67,7 @@ class DQN:
 
     def advise(self, stage, obs):
         q = self.scores(encode(stage, obs, self.extra))
-        return dict(method=METHODS[int(q.argmax())], scores=dict(zip(METHODS, q.tolist())),
+        return dict(method=self.actions[int(q.argmax())], scores=dict(zip(self.actions, q.tolist())),
                     version=self.version, fallback=False)
 
 

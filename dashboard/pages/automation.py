@@ -72,6 +72,10 @@ def proposal(data):
         st.caption('Décision au-delà des quatre incidents évalués en simulation.')
     agent = advice.get('dqn')
     if agent:
+        with st.expander("Valeurs estimées par le Double DQN"):
+            st.dataframe([{"Méthode": m, "Valeur Q": q} for m, q in agent["scores"].items()],
+                         hide_index=True, width="stretch")
+            st.caption("Ces estimations guident la recherche. Le choix final compare les plannings réalisables.")
         st.caption(f"Double DQN · {agent['version']} · recommandation initiale {agent['method']}")
     else:
         st.warning(advice.get('fallback'))

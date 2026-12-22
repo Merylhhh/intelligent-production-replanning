@@ -4,6 +4,10 @@ from pathlib import Path
 
 from app.optimizer.resources import eligible, blocked
 from app.rl.dqn import DQN, MACHINES
+from app.rl.selector import METHODS
+
+ACTIONS = (*METHODS, "GA")
+AUTOMATIC = Path(__file__).with_name("automatic")
 
 EXTRA = tuple('down_'+m for m in MACHINES) + (
     'free_capacity', 'priority_load', 'minimum_slack', 'remaining_work',
@@ -37,7 +41,7 @@ def advise(factory, plan, event, advice):
     if not advice.get('stage') or not advice.get('observation'):
         return
     try:
-        model = DQN(json.loads(MODEL.read_bytes()), EXTRA)
+        model = DQN(json.loads((AUTOMATIC / "dqn.json").read_bytes()), EXTRA, ACTIONS)
         extra = features(factory, plan, event)
         advice['workshop'] = extra
         advice['baseline_dqn'] = advice['dqn']
