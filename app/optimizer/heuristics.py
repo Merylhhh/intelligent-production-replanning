@@ -23,7 +23,8 @@ def first_slot(factory: Factory, task: Task, assigned: list[Task], earliest: int
     return None
 
 
-def solve_heuristic(factory: Factory, request: SolveRequest, previous: Plan | None = None) -> Plan:
+def solve_heuristic(factory: Factory, request: SolveRequest, previous: Plan | None = None, *,
+                    priority: dict[str, int] | None = None) -> Plan:
     started = perf_counter()
     tasks = frozen_tasks(factory, previous)
     done = {t.operation_id for t in tasks}
@@ -52,6 +53,8 @@ def solve_heuristic(factory: Factory, request: SolveRequest, previous: Plan | No
         def rank(item):
             op, machine, start, duration = item
             order = orders[op.order_id]
+            if priority is not None:
+                return (priority[op.id], start + duration, machine)
             if request.method == "EDD":
                 return (order.deadline, start + duration, -order.priority, op.id, machine)
             score = order.priority / duration * exp(-max(order.deadline-duration-start, 0)/(2*avg))
