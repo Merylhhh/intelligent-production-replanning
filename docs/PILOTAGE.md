@@ -38,7 +38,15 @@ Ce broker public sans authentification convient aux données synthétiques de d�
 4. Après trois signaux d’arrêt consécutifs, vérifier DOWN et le calcul automatique. Le plan affiché indique la méthode, le retard, la stabilité, les affectations et les dates. L’encart de comparaison montre les scores, sans sélecteur d’algorithme.
 5. Rejeter avec un commentaire. Vérifier que la référence reste identique et que l’alternative change au moins une affectation ou un horaire. Accepter la nouvelle proposition. Vérifier la référence et la trace dans Historique. Rétablir n pour observer la récupération du signal.
 
-Les secondes de télémétrie et les minutes du planning sont distinctes. Le direct utilise la minute courante du jumeau. Un retour de signal clôt l’alerte et n’annule pas rétroactivement le bloc de planning confirmé. Un arrêt entièrement couvert ne crée pas de deuxième indisponibilité. Un ancien bloc de précaution plus court ne masque pas une panne plus longue. Le travailleur réexamine aussi ces alertes actives au redémarrage. Pour les tests à la minute 11 sur captures, conserver le parcours de rejeu séparé.
+## Horloge et reprise
+
+Le jumeau avance avec les quatre flux MQTT directs du programme ESP32. La valeur `stream.seconds_per_planning_minute` de `config/wokwi.toml` vaut 60 par défaut. Pour une démonstration accélérée sur une base de test, utiliser 1 et relancer l’API. Une minute correspond alors à environ une seconde de mesures synchronisées. L’horloge utilise le plus ancien des quatre derniers horodatages reçus. Elle s’arrête en fin de planning et attend une référence acceptée à jour pendant la validation. Le temps perdu pendant une coupure longue n’est pas rattrapé.
+
+Les quantités produites et restantes dans le jumeau et le tableau de bord sont des **estimations selon le planning**. Elles déduisent les réglages et pauses et utilisent la vitesse de la presse et le temps unitaire du produit. La cadence reçue de Wokwi est une autre mesure. Il n’y a pas de compteur matériel de pièces.
+
+Sur `/health/mqtt`, consulter `stream_status` et `stale_machines`. Les valeurs LIVE, PARTIAL, SILENT et DISCONNECTED indiquent respectivement quatre flux récents, une partie des flux, aucune mesure récente et une liaison interrompue. Le service contrôle le flux toutes les cinq secondes et peut renouveler l’abonnement toutes les 30 secondes. Une interruption de plus de cinq secondes remet à zéro les confirmations incomplètes. Garder Wokwi visible. Un réabonnement ne peut pas démarrer un simulateur arrêté. Le programme local mis à jour réessaie aussi la connexion Wi-Fi. Le projet Web existant utilise sa propre copie du programme.
+
+Un arrêt crée un bloc associé à l’événement. Trois mesures de marche consécutives peuvent raccourcir ce bloc en conservant au moins une minute et tout le temps déjà écoulé. Si la panne reste active à la fin prévue, le système prolonge l’indisponibilité dans la limite de l’horizon. Les durées de reprise confirmées alimentent l’estimation historique. Les autres blocs sont conservés. Chaque correction modifie la révision et déclenche une nouvelle proposition à valider. Une proposition obsolète ne peut plus être appliquée.
 
 ## Diagnostic et exploitation
 
@@ -46,7 +54,7 @@ Les seuils Wokwi sont configurés dans le TOML. Température à partir de 85 °C
 
 La durée de l’arrêt vient de la politique existante, 120 minutes par défaut, avec estimation historique si les durées observées sont comparables. Les événements et mesures sont enregistrés dans la même transaction PostgreSQL. Le champ analysis.automation de l’événement porte la file durable. Le travailleur FastAPI réserve une révision sous verrou, libère le verrou pendant les calculs et revérifie le jeton de réservation, le parent et la révision avant publication. Une réservation interrompue peut être reprise après 120 secondes. Un incident plus récent rend le résultat précédent inapplicable. Les indisponibilités simultanées sont toutes conservées dans le jumeau.
 
-Le mode assisté manuel reste disponible séparément. En pilotage automatique, le Double DQN propose la première méthode et départage les égalités. Les trois actions apprises restent EDD, ATC et CP-SAT. Le GA est un quatrième candidat indépendant. Son chromosome ordonne les opérations. Le décodeur respecte les précédences et recherche les premiers créneaux compatibles. Sélection élitiste, croisement par préfixe et mutation par permutation explorent jusqu’à six générations de dix individus, avec une limite de deux secondes. CP-SAT reçoit également deux secondes de recherche. EWMA reste exclusivement un détecteur.
+Le mode assisté manuel reste disponible séparément. En pilotage automatique, le Double DQN propose la première méthode et départage les égalités. Les quatre actions apprises sont EDD, ATC, CP-SAT et GA. Les valeurs Q affichées sont des rendements estimés. La comparaison des solutions validées détermine le planning final. Son chromosome ordonne les opérations. Le décodeur respecte les précédences et recherche les premiers créneaux compatibles. Sélection élitiste, croisement par préfixe et mutation par permutation explorent jusqu’à six générations de dix individus, avec une limite de deux secondes. CP-SAT reçoit également deux secondes de recherche. EWMA reste exclusivement un détecteur.
 
 Chaque plan passe par validate_plan. Le score est maximisé sur les propositions admissibles.
 
@@ -62,14 +70,36 @@ Le rejet enregistre le commentaire via la validation existante. L’empreinte tr
 
 ## Modèle, suivi et tests
 
-Le modèle du pilotage ajoute aux 16 entrées existantes quatre indicateurs d’indisponibilité, la capacité disponible, la somme des priorités, la marge minimale, le travail restant, les dépendances ouvertes, les couples opération-presse admissibles, les moules disponibles et la priorité affectée. Les temps et les contraintes détaillées restent contrôlés par les solveurs. Les poids hors ligne sont dans app/rl/workshop.json. Les avis historiques restent consultables dans configuration.rl.baseline_dqn. Le mode assisté historique garde sa limite de quatre incidents. En pilotage automatique, les arrêts suivants utilisent le DQN enrichi sur des paires glissantes, hors du périmètre évalué. Le champ rolling le signale. Sans poids disponibles, la comparaison reste possible sans avis appris.
+Le modèle du pilotage ajoute aux 16 entrées existantes quatre indicateurs d’indisponibilité, la capacité disponible, la somme des priorités, la marge minimale, le travail restant, les dépendances ouvertes, les couples opération-presse admissibles, les moules disponibles et la priorité affectée. Les temps et les contraintes détaillées restent contrôlés par les solveurs. Les poids utilisés en automatique se trouvent dans `app/rl/automatic/dqn.json`. Les modèles PPO et FQI du même dossier servent à la comparaison hors ligne. Le modèle antérieur à trois actions reste dans `app/rl/workshop.json`. Les avis historiques restent consultables dans configuration.rl.baseline_dqn. Le mode assisté historique garde sa limite de quatre incidents. En pilotage automatique, les arrêts suivants utilisent le DQN enrichi sur des paires glissantes, hors du périmètre évalué. Le champ rolling le signale. Sans poids disponibles, la comparaison reste possible sans avis appris.
 
 ```powershell
-.\.venv\Scripts\python.exe -m scripts.train_workshop
+.\.venv\Scripts\python.exe -m scripts.workshop_cases
+.\.venv\Scripts\python.exe -m scripts.train_four_actions
 .\.venv\Scripts\python.exe scripts/run_tests.py -q tests/test_automation.py
 .\.venv\Scripts\python.exe scripts/run_tests.py -q
 ```
 
-L’entraînement PyTorch utilise 1 000 fenêtres synthétiques, 200 de validation et 200 de test, avec graines distinctes. Il écrit dans outputs/rl/workshop. Les résultats de référence dans [workshop-results.json](workshop-results.json) comparent le DQN enrichi aux deux modèles initiaux sur 100 cas par fenêtre. Gains moyens de 2,37 puis 2,88 points. Les deux intervalles à 95 % incluent zéro. Ces chiffres concernent les agents seuls et ne prouvent pas un gain industriel du comparateur automatique.
+## Benchmark à quatre actions
+
+Les commandes préparent 1 000 scénarios d’entraînement, 200 de validation et 200 de test avec des graines disjointes. Les fichiers de travail sont dans `outputs/rl/workshop4`. Le générateur reprend les fichiers déjà présents. Utiliser un répertoire de sortie vierge si les données ou le calcul du score changent. Les scripts ne remplacent pas les poids publiés. Après vérification, les trois fichiers JSON des modèles sont à placer dans `app/rl/automatic`.
+
+Chaque scénario comprend deux décisions successives. Les quatre premières possibilités et leurs seize suites sont calculées, soit 28 000 transitions pour les trois ensembles. SimPy vérifie les plans terminaux. Pour les scénarios hors ligne, CP-SAT utilise une limite déterministe de 0,08 et GA parcourt ses six générations sans limite de temps. Les modèles neuronaux utilisent 28 entrées et trois graines d’entraînement. FQI compare deux niveaux de discrétisation. La validation détermine le modèle retenu avant le test. Le score correspond à la somme des deux scores multicritères. Le plus élevé est préférable.
+
+| Stratégie seule | Score moyen | Retard pondéré final moyen | Fin moyenne (min) |
+|---|---:|---:|---:|
+| Double DQN, quatre actions | −548,32 | 315,52 | 428,33 |
+| CP-SAT | −548,43 | 315,37 | 444,98 |
+| FQI | −548,69 | 318,88 | 421,32 |
+| GA | −549,95 | 320,17 | 419,64 |
+| PPO | −550,63 | 320,39 | 422,12 |
+| Ancien Double DQN, trois actions | −552,36 | 314,13 | 446,66 |
+| EDD | −599,18 | 343,25 | 448,67 |
+| ATC | −600,69 | 338,74 | 430,42 |
+
+Le Double DQN à quatre actions sélectionne GA 119 fois sur 400 décisions. Face à CP-SAT, il obtient 74 victoires, 72 égalités et 54 défaites. L’écart moyen de +0,11 point présente un intervalle bootstrap apparié à 95 % de −19,96 à +23,52. Le gain moyen de +4,05 points face au modèle précédent a un intervalle de −16,78 à +27,85. Aucune supériorité statistique n’est établie. Les scénarios sont synthétiques et les résultats portent sur des stratégies individuelles. Le mode automatique compare encore toutes les solutions. Voir [les résultats détaillés](benchmark-four-actions.json).
+
+### Vérification de bout en bout
+
+En base isolée, le rejeu de 108 messages issus de captures Wokwi via Mosquitto a permis de déclencher un arrêt M2 à la minute 11. Le Double DQN a recommandé GA. Après rejet, CP-SAT a fourni une alternative acceptée en test. La reprise a ramené la fin prévue de la minute 131 à la minute 16. Après six secondes sans mesure, le flux est passé à SILENT puis à LIVE, sans rattrapage du temps perdu. Le second essai a enregistré 52 messages sur 52 via le projet Web et HiveMQ, avec une alerte M2 puis une nouvelle proposition après sa reprise. Le quota mensuel gratuit ne permettait pas de lancer Wokwi CLI.
 
 GET /api/automation/live fournit les diagnostics. GET /api/automation restitue la proposition courante et les 25 dernières versions automatiques. POST /api/schedules/{id}/accept ou /reject conserve le contrat existant. GET /health/mqtt expose la connexion, les compteurs et la dernière erreur. Les tests PostgreSQL nécessitent une base distincte dont le nom se termine par _test.
