@@ -144,8 +144,16 @@ def start():
     stop = threading.Event()
 
     def run():
+        from app.services.wokwi import listener
         reconciled = False
+        check_at = 0.
         while not stop.wait(.75):
+            if time.monotonic() >= check_at:
+                check_at = time.monotonic()+5
+                try:
+                    listener.supervise()
+                except Exception:
+                    logger.exception("Supervision MQTT indisponible")
             try:
                 if not reconciled:
                     with session_factory().begin() as session:
@@ -194,7 +202,7 @@ def live(session):
     repo = Workflow(session).repo
     current = repo.current()
     amounts = quantities(repo.load(), Plan.model_validate(current.plan)) if current else {}
-    return dict(minute=root.metadata_payload["now"], estimated_units=amounts,
+    return dict(**listener.stream_health(), minute=root.metadata_payload["now"], estimated_units=amounts,
                 paused=not current or current.basis_revision != root.revision,
                 key=[job.get('status','MONITORING'),job.get('version'),root.applied_id,job.get('attempt')],
                 machines=machines, connected=listener.connected, alerts=[a.payload for a in alerts])

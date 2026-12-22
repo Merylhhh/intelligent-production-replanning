@@ -138,10 +138,12 @@ void connectAll() {
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("Connexion WiFi...");
     WiFi.begin("Wokwi-GUEST", "", 6);
-    while (WiFi.status() != WL_CONNECTED) delay(200);
+    unsigned long start = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) delay(200);
+    if (WiFi.status() != WL_CONNECTED) return;
     Serial.println("WiFi OK");
   }
-  while (!mqtt.connected()) {
+  if (!mqtt.connected()) {
     Serial.println("Connexion MQTT...");
     String id = "ipr-" + String(random(100000));
     if (mqtt.connect(id.c_str())) {
@@ -165,6 +167,7 @@ void setup() {
 
 void loop() {
   connectAll();
+  if (!mqtt.connected() || WiFi.status() != WL_CONNECTED) return;
   mqtt.loop();
   readCommand();
   autoFaults();

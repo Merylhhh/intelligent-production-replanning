@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 import tomllib
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -55,6 +56,10 @@ class WokwiListener:
 
     def __init__(self) -> None:
         self.client = None
+        self.last_valid = {}
+        self.next_subscription = 0.
+        self.subscription_retries = 0
+        self.subscribed = False
         self._started = False
         self.started_at: str | None = datetime.now(timezone.utc).isoformat()
         self._lock = threading.Lock()
@@ -88,9 +93,37 @@ class WokwiListener:
             self.last_error = reason
         logger.warning("[WOKWI] Mesure ignorée%s : %s", f" topic={topic}" if topic else "", reason)
 
-    def _recorded(self) -> None:
+    def _recorded(self, machine) -> None:
         with self._lock:
             self.messages_recorded += 1
+            self.last_valid[machine] = time.monotonic()
+
+    def stream_health(self):
+        cfg = load_wokwi_config()
+        with self._lock:
+            now = time.monotonic()
+            stale = sorted(m for m in cfg["machines"]
+                           if now-self.last_valid.get(m, float("-inf")) > cfg["stream"]["stale_after_seconds"])
+        status = ("DISCONNECTED" if not self.connected else "SILENT" if len(stale) == len(cfg["machines"])
+                  else "PARTIAL" if stale else "LIVE")
+        return dict(stream_status=status, stale_machines=stale, subscribed=self.subscribed,
+                    subscription_retries=self.subscription_retries)
+
+    def supervise(self):
+        """Paho handles transport reconnects. Renew the subscription on a silent feed."""
+        if not self._started:
+            self.start()
+            return
+        now = time.monotonic()
+        if not self.connected or now < self.next_subscription:
+            return
+        if not self.subscribed or self.stream_health()["stream_status"] != "LIVE":
+            self.next_subscription = now + 30
+            self.subscription_retries += 1
+            rc, _ = self.client.subscribe(load_wokwi_config()["mqtt"]["topic"], qos=0)
+            if rc:
+                self.subscribed = False
+                self.last_error = f"Réabonnement MQTT impossible ({rc})"
 
     def health(self) -> dict[str, Any]:
         with self._lock:
@@ -103,6 +136,7 @@ class WokwiListener:
                 started_at=self.started_at)
         from app.services.sensor_generator import fallback_manager
         health.update(fallback_manager.health())
+        health.update(self.stream_health())
         return health
 
     def seconds_since_message(self) -> float | None:
@@ -150,6 +184,7 @@ class WokwiListener:
         if self.connected:
             self.last_error = None
             topic = load_wokwi_config()["mqtt"]["topic"]
+            self.next_subscription = time.monotonic() + 10
             client.subscribe(topic, qos=0)
             logger.info("[WOKWI] Connexion au broker réussie ; abonnement demandé à %s", topic)
         else:
@@ -157,7 +192,8 @@ class WokwiListener:
             logger.error("[WOKWI] Connexion au broker refusée : %s", reason_code)
 
     def _on_subscribe(self, client, userdata, mid, reason_code_list, properties) -> None:
-        if any(getattr(code, "is_failure", False) for code in reason_code_list):
+        self.subscribed = not any(getattr(code, "is_failure", False) for code in reason_code_list)
+        if not self.subscribed:
             self.last_error = f"Abonnement MQTT refusé ({reason_code_list})"
             logger.error("[WOKWI] Abonnement refusé : %s", reason_code_list)
         else:
@@ -165,6 +201,7 @@ class WokwiListener:
 
     def _on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties) -> None:
         self.connected = False
+        self.subscribed = False
         if reason_code:
             self.last_error = f"Déconnecté ({reason_code})"
             logger.warning("[WOKWI] Déconnexion du broker (%s) ; reconnexion automatique active", reason_code)
@@ -193,7 +230,7 @@ class WokwiListener:
             if result.get("ignored"):
                 self._ignore(result.get("reason", "mesure ignorée"), message.topic)
                 return
-            self._recorded()
+            self._recorded(data.machine)
             self.last_error = None
             logger.info("[WOKWI] Mesure enregistrée machine=%s temp=%s°C vibration=%s mm/s cycle=%s s running=%s alertes=%s",
                 data.machine, data.temperature, data.vibration, data.cycle_time, data.running,
@@ -228,6 +265,11 @@ class WokwiListener:
             from app.models.entities import DetectorStateRow
             previous = session.get(DetectorStateRow, machine_id + ':WOKWI')
             stamp = datetime.now(timezone.utc)
+            if previous and (stamp - previous.last_timestamp).total_seconds() > cfg["stream"]["stale_after_seconds"]:
+                # Do not confirm a fault or a restart with samples separated by a blackout.
+                faults = {k: dict(v, high_count=0, clear_count=0)
+                          for k, v in previous.state.get("wokwi_faults", {}).items()}
+                previous.state = {**previous.state, "wokwi_faults": faults, "outside_count": 0}
             if previous and stamp <= previous.last_timestamp:
                 stamp = previous.last_timestamp + timedelta(microseconds=1)
             reading = reading_from_metrics(metrics, machine_id, stamp, minute)

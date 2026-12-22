@@ -22,6 +22,10 @@ def live(snapshot):
         st.rerun()
     st.caption(('MQTT connecté' if report['connected'] else 'MQTT déconnecté') +
                '  ·  Wokwi uniquement  ·  Gris après expiration des mesures')
+    stale = report.get("stale_machines")
+    if stale:
+        st.warning("Horloge suspendue · flux absent : " + ", ".join(stale) +
+                   ". Reprise automatique à réception des quatre flux.")
     if "minute" in report:
         units = report["estimated_units"].values()
         produced = sum(u["produced"] for u in units)
