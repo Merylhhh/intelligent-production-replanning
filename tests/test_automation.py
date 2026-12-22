@@ -1,0 +1,141 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.models.entities import EventRow, VersionRow
+from app.optimizer.portfolio import compete, fingerprint
+from app.schemas.domain import Plan, SolveRequest
+from app.schemas.telemetry import IngestRequest, Reading
+from app.services.automation import claim, publish, live, overview
+from app.services.telemetry_service import TelemetryService
+from app.services.workflow import ConflictError, Workflow
+from app.validation.plans import validate_plan
+
+
+@pytest.fixture
+def factory(db):
+    flow = Workflow(db)
+    flow.seed()
+    initial = flow.propose(SolveRequest(method='EDD'))
+    flow.decide(initial['id'], True, 'Initial')
+    return flow
+
+
+def signal(db, machine, running=False, temp=65, offset=0, count=3):
+    start = datetime.now(timezone.utc)+timedelta(seconds=offset)
+    readings = [Reading(machine_id=machine, source='WOKWI', time=0,
+        timestamp=start+timedelta(milliseconds=i), temperature_c=temp,
+        vibration_mm_s=2, running=running) for i in range(count)]
+    return TelemetryService(db).ingest(IngestRequest(readings=readings, policy_mode='AUTO_STOP'))
+
+
+def solve(db):
+    task = claim(db)
+    assert task and not claim(db)
+    outcome = compete(task['factory'], task['previous'], task['advice'], task['excluded'], task['attempt'])
+    publish(db, task, outcome)
+    return task, outcome
+
+
+def test_warning_is_not_downtime(db, factory):
+    before = factory.repo.load()
+    signal(db, 'M2', True, 90)
+    assert factory.repo.load() == before
+    assert live(db)['machines'][1]['status']=='WARNING'
+    assert not claim(db)
+    signal(db, 'M2', True, 65, offset=5)
+    assert not live(db)['alerts']
+
+
+def test_portfolio_rejection_acceptance_and_no_duplicate(db, factory):
+    original = factory.repo.current()
+    signal(db, 'M2', count=2)
+    assert not claim(db)
+    signal(db, 'M2', offset=1, count=5)
+    assert len(list(db.scalars(select(EventRow))))==1
+    assert live(db)['machines'][1]['status']=='DOWN'
+    task, outcome = solve(db)
+    assert task['advice']['dqn']['version']
+    assert task['advice']['workshop']['down_M2']==1
+    attempts = outcome[2]['attempts']
+    assert {a['method'] for a in attempts}=={'CP-SAT','ATC','EDD','GA'}
+    assert all(a['kpis'] for a in attempts)
+    assert max(x['score'] for x in attempts)==outcome[1]['score']
+    first = overview(db)['version']
+    assert first['state']=='PROPOSED' and not claim(db)
+    assert factory.repo.current().id == original.id
+    factory.decide(first['id'], False, 'Alternative')
+    assert factory.repo.current().id==original.id
+    task2, alternative = solve(db)
+    assert task2['attempt']==2 and alternative[0]
+    assert fingerprint(outcome[0])!=fingerprint(alternative[0])
+    second = overview(db)['version']
+    factory.decide(second['id'], True, 'OK')
+    assert factory.repo.current().id == second['id']
+    assert overview(db)['version'] is None and not claim(db)
+    assert not validate_plan(task2['factory'], alternative[0], Plan.model_validate(original.plan))
+    with pytest.raises(ConflictError):
+        factory.decide(first['id'], True, '')
+
+
+def test_new_fault_supersedes_active_calculation(db, factory):
+    signal(db, 'M1')
+    task = claim(db)
+    signal(db, 'M3')
+    publish(db, task, (None,None,{}))
+    assert overview(db)['status']=='QUEUED'
+    latest, outcome = solve(db)
+    assert len(latest['incidents'])==2
+    assert latest['advice']['dqn']
+    assert not validate_plan(latest['factory'], outcome[0], latest['previous'])
+    assert len(list(db.scalars(select(VersionRow).where(VersionRow.state=='PROPOSED'))))==1
+
+
+def test_exhaustion_is_terminal(db, factory):
+    signal(db, 'M4')
+    task = claim(db)
+    task['excluded'] = {'old'}
+    publish(db, task, (None,None,{'attempts':[]}))
+    assert overview(db)['status']=='EXHAUSTED'
+    assert not claim(db) and factory.repo.current().state=='ACCEPTED'
+
+def test_screen_and_api_reject_then_accept(db, factory, monkeypatch):
+    from fastapi.testclient import TestClient
+    from streamlit.testing.v1 import AppTest
+    from app.database.database import get_session
+    from app.main import app
+
+    monkeypatch.setitem(app.dependency_overrides, get_session, lambda: db)
+    client = TestClient(app)
+    def api(method, path, **kwargs):
+        response = client.request(method, '/api'+path, **kwargs)
+        assert response.is_success, response.text
+        return response.json()
+    monkeypatch.setattr('dashboard.pages.automation.api', api)
+    signal(db, 'M2')
+    solve(db)
+    page = AppTest.from_string("from dashboard.pages.automation import automation\nautomation()", default_timeout=30)
+    page.run()
+    assert not page.exception
+    assert [b.label for b in page.button] == ['Accepter et appliquer','Rejeter et recalculer']
+    page.text_input[0].set_value('Changement excessif')
+    page.button[1].click().run()
+    assert not page.exception and overview(db)['status']=='QUEUED'
+    solve(db)
+    page.run()
+    page.button[0].click().run()
+    assert not page.exception and not page.button
+    assert overview(db)['status']=='MONITORING'
+    assert {r['state'] for r in overview(db)['history']} == {'ACCEPTED','REJECTED'}
+
+
+def test_short_block_does_not_hide_confirmed_stop(db, factory):
+    from app.schemas.domain import EventInput
+    factory.receive_event(EventInput(type='MACHINE_DELAY', time=0, resource_id='M2', duration=15))
+    signal(db, 'M2')
+    task = claim(db)
+    assert task and max(b.end for b in task['factory'].blocks)==120
+    signal(db, 'M2', True, offset=10)
+    signal(db, 'M2', False, offset=20)
+    assert len(factory.repo.load().blocks)==2
