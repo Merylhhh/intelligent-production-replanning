@@ -31,6 +31,18 @@ class SimulationRequest(BaseModel):
     until: int = Field(default=2880,gt=0,le=1000000)
 
 
+@router.get("/automation/live")
+def automation_live(db: DB):
+    from app.services.automation import live
+    return live(db)
+
+
+@router.get("/automation")
+def automation(db: DB):
+    from app.services.automation import overview
+    return overview(db)
+
+
 @router.get("/health")
 def health():
     try:

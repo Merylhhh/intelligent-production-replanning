@@ -59,6 +59,11 @@ class Workflow:
             raise ConflictError("Valider une proposition a jour avant un nouvel evenement ; la reference est obsolete")
         previous = Plan.model_validate(current.plan) if current else None
         updated,affected = apply_event(factory,event,previous)
+        if allow_sensor_stop_chain:
+            for pending in self.session.scalars(select(EventRow).where(EventRow.status=='ANALYZED')):
+                if pending.analysis.get('automation'):
+                    job = pending.analysis['automation']
+                    pending.analysis = {**pending.analysis, 'automation':dict(job, status='SUPERSEDED')}
         row = EventRow(type=event.type.value,status="NEW",payload=event.model_dump(mode="json"),analysis={})
         self.session.add(row)
         self.session.flush()
@@ -73,15 +78,21 @@ class Workflow:
         self._alerts(updated, previous, row.id)
         return dict(id=row.id,status=row.status,**row.analysis)
 
-    def _observe_rl(self, factory, current, previous, event):
+    def _observe_rl(self, factory, current, previous, event, *, cumulative=False):
         context = dict(mode='OBSERVATION', revision=factory.revision, event_id=event.id,
                        parent_id=current.id if current else None)
-        if previous is None or current.basis_revision != factory.revision - 1:
+        if previous is None or (not cumulative and current.basis_revision != factory.revision - 1):
             return dict(**context, method=None, reason='Référence absente ou incidents cumulés.')
         incident = EventInput.model_validate(event.payload)
         # A production day starts at the planning origin and lasts 1440 minutes.
-        resolved = self.session.scalars(select(EventRow.payload).where(EventRow.status=='RESOLVED'))
+        resolved = self.session.scalars(select(EventRow.payload).where(EventRow.status=='RESOLVED',
+            EventRow.analysis['informational'].as_boolean().is_not(True)))
         stage = sum(p['time']//1440 == incident.time//1440 for p in resolved)
+        if cumulative and stage >= 4:
+            # Use the experimental pooled model on rolling pairs for live stops only.
+            return {**context, 'stage':stage+1, 'observation':observe(factory, previous, incident),
+                    'method':None, 'reason':'Fenêtre glissante hors benchmark des quatre premiers incidents.',
+                    'dqn':None, 'ppo':None, 'rolling':True}
         if stage >= 2:
             from app.rl.continuation import advise
             return {**context, **advise(stage, observe(factory, previous, incident))}
@@ -169,6 +180,12 @@ class Workflow:
             self._alerts(factory,Plan.model_validate(row.plan),row.event_id)
         else:
             row.state = "REJECTED"
+            if row.configuration.get('automatic') and row.event_id:
+                event = self.repo.event(row.event_id)
+                if event.status == 'ANALYZED' and row.basis_revision == factory.revision:
+                    job = event.analysis['automation']
+                    event.analysis = {**event.analysis, 'automation': {
+                        'status':'QUEUED', 'attempt':job['attempt']+1}}
         self.session.add(ValidationRow(version_id=row.id,decision="ACCEPT" if accept else "REJECT",comment=comment))
         self.session.flush()
         return version_dict(row)

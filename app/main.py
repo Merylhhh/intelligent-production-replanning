@@ -18,7 +18,10 @@ async def lifespan(app):
         import logging
         logging.getLogger("uvicorn.error").exception("[WOKWI] Impossible de démarrer l'écoute MQTT")
     fallback_manager.start()
+    from app.services.automation import start
+    shutdown = start()
     yield
+    shutdown()
     fallback_manager.stop()
     listener.stop()
 
