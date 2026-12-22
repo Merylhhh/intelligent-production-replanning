@@ -224,7 +224,6 @@ class WokwiListener:
                 logger.warning("[WOKWI] Correspondance %s -> %s absente des données usine ; message ignoré",
                                metrics.machine, machine_id)
                 return {"ignored": True, "reason": "machine_not_in_factory"}
-            # Keep every two-second sample without advancing the factory's simulated clock.
             minute = factory.now
             from app.models.entities import DetectorStateRow
             previous = session.get(DetectorStateRow, machine_id + ':WOKWI')
@@ -235,6 +234,9 @@ class WokwiListener:
             monitor = previous.config if previous else cfg["ewma"]
             request = IngestRequest(readings=[reading], config=MonitorConfig(**monitor), policy_mode="AUTO_STOP")
             result = TelemetryService(session).ingest(request)
+            from app.services.production_clock import advance
+            session.flush()
+            advance(repo, stamp, cfg)
             return result
 
 

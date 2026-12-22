@@ -11,6 +11,7 @@ message_interval_seconds = 1
 stale_after_seconds = 5
 ui_refresh_seconds = 2
 planning_step_minutes = 1
+seconds_per_planning_minute = 60
 
 [fallback]
 fallback_generator = false

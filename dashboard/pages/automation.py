@@ -22,6 +22,12 @@ def live(snapshot):
         st.rerun()
     st.caption(('MQTT connecté' if report['connected'] else 'MQTT déconnecté') +
                '  ·  Wokwi uniquement  ·  Gris après expiration des mesures')
+    if "minute" in report:
+        units = report["estimated_units"].values()
+        produced = sum(u["produced"] for u in units)
+        remaining = sum(u["remaining"] for u in units)
+        status = "En attente de validation" if report["paused"] else "Production terminée" if not remaining else "Planning appliqué"
+        st.caption(f"Minute {report['minute']} · {status} · Estimation selon le planning : {produced} pièces produites, {remaining} restantes")
     for col, m in zip(st.columns(4), report['machines']):
         reading = m['latest'] or {}
         with col.container(border=True):
@@ -112,7 +118,7 @@ def automation():
     live(key(data))
     status = data['status']
     st.subheader('Moteur RL · '+STATES.get(status, status))
-    st.caption(f"Minute du planning {data['now']} · Référence {(data['applied'] or 'Aucune')[:8]}")
+    st.caption(f"Référence {(data['applied'] or 'Aucune')[:8]}")
     if data['version']:
         st.caption(f"Tentative {data['attempt']}")
         proposal(data)

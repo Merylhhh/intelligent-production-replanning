@@ -190,7 +190,13 @@ def live(session):
                              latest=row.payload if row else None))
     alerts = session.scalars(select(AlertRow).where(AlertRow.payload['source'].as_string()=='WOKWI',
         AlertRow.payload['active'].as_boolean().is_(True)))
-    return dict(key=[job.get('status','MONITORING'),job.get('version'),root.applied_id,job.get('attempt')],
+    from app.services.production_clock import quantities
+    repo = Workflow(session).repo
+    current = repo.current()
+    amounts = quantities(repo.load(), Plan.model_validate(current.plan)) if current else {}
+    return dict(minute=root.metadata_payload["now"], estimated_units=amounts,
+                paused=not current or current.basis_revision != root.revision,
+                key=[job.get('status','MONITORING'),job.get('version'),root.applied_id,job.get('attempt')],
                 machines=machines, connected=listener.connected, alerts=[a.payload for a in alerts])
 
 

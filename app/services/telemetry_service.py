@@ -102,6 +102,8 @@ class TelemetryService:
                     last_reading_id=reading.id,last_timestamp=reading.timestamp,config=config,state=result.state)
                 self.session.add(state)
             else:
+                if reading.source == "WOKWI" and "clock" in state.state:
+                    result.state["clock"] = state.state["clock"]
                 state.last_reading_id,state.last_timestamp,state.state = reading.id,reading.timestamp,result.state
             for observation in result.alerts:
                 policy = self._policy(observation,request.config,

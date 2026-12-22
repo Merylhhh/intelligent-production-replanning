@@ -241,6 +241,8 @@ class Workflow:
         for order in data["orders"]:
             key = operation_by_order[order["id"]]
             order["status"] = "COMPLETED" if key in complete else "IN_PROGRESS" if key in running else "PENDING"
+        from app.services.production_clock import quantities
+        data["estimated_units"] = quantities(factory, plan)
         data.update(applied_version_id=current.id if current else None,
                     applied_plan_stale=bool(current and current.basis_revision != factory.revision),
                     completed_operations=sorted(complete),
