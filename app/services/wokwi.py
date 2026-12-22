@@ -117,7 +117,7 @@ class WokwiListener:
             return
         cfg = load_wokwi_config()["mqtt"]
         import paho.mqtt.client as mqtt
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=cfg["client_id"])
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=cfg["client_id"]+"-"+uuid4().hex[:6])
         client.reconnect_delay_set(min_delay=cfg["reconnect_min_seconds"],
                                    max_delay=cfg["reconnect_max_seconds"])
         client.on_connect = self._on_connect
@@ -170,6 +170,9 @@ class WokwiListener:
             logger.warning("[WOKWI] Déconnexion du broker (%s) ; reconnexion automatique active", reason_code)
 
     def _on_message(self, client, userdata, message) -> None:
+        if getattr(message, 'retain', False) or getattr(message, 'dup', False):
+            self._ignore("Message MQTT ancien ou retransmis", message.topic)
+            return
         self._received(message.topic)
         from app.services.sensor_generator import fallback_manager
         fallback_manager.stop_generator()
@@ -214,7 +217,9 @@ class WokwiListener:
         from app.schemas.telemetry import IngestRequest, MonitorConfig
         from app.services.workflow import Workflow
         with self._lock, session_factory()() as session, session.begin():
-            factory = Workflow(session).repo.load()
+            repo = Workflow(session).repo
+            repo.lock()
+            factory = repo.load()
             if machine_id not in {machine.id for machine in factory.machines}:
                 logger.warning("[WOKWI] Correspondance %s -> %s absente des données usine ; message ignoré",
                                metrics.machine, machine_id)

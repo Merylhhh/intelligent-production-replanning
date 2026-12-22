@@ -1,9 +1,15 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
-#include <math.h>
 
 const char* BROKER = "broker.hivemq.com";
-const char* BASE = "ipr-maryam-7391/machines/";
+const char* BASE = "ipr-mounim-7391/machines/";
+
+// ---- Reglages (en millisecondes) ----
+const unsigned long SEND_EVERY = 1000;      // une mesure par machine chaque seconde
+const unsigned long NORMAL_MIN = 5000;      // duree normale : 5 a 10 s
+const unsigned long NORMAL_MAX = 10000;
+const unsigned long FAULT_MIN = 8000;       // duree de panne : 8 a 15 s
+const unsigned long FAULT_MAX = 15000;
 
 WiFiClient net;
 PubSubClient mqtt(net);
@@ -11,11 +17,17 @@ PubSubClient mqtt(net);
 enum Fault { NORMAL, THERMIQUE, VIBRATION, ARRET };
 Fault fault[4] = {NORMAL, NORMAL, NORMAL, NORMAL};
 float drift[4] = {0, 0, 0, 0};
-bool autoMode = true;
-unsigned long lastSend = 0, lastChange = 0;
-bool faultActive = false;
+float driftStep[4] = {0, 0, 0, 0};
+float vibLevel[4] = {0, 0, 0, 0};
+float cycleExtra[4] = {0, 0, 0, 0};
+float currentExtra[4] = {0, 0, 0, 0};
 
-float noise(float a) { return random(-100, 101) / 100.0f * a; }
+bool autoMode = true;
+bool faultActive = false;
+unsigned long lastSend = 0, lastChange = 0;
+unsigned long waitTime = 5000;
+
+float noise(float a) { return random(-100, 101) / 100.0 * a; }
 
 void reset() {
   for (int i = 0; i < 4; i++) { fault[i] = NORMAL; drift[i] = 0; }
@@ -25,17 +37,26 @@ void reset() {
 void setFault(int m, Fault f) {
   fault[m] = f;
   drift[m] = 0;
+  driftStep[m] = random(30, 61) / 10.0;
+  vibLevel[m] = random(70, 111) / 10.0;
+  cycleExtra[m] = random(40, 91) / 10.0;
+  currentExtra[m] = random(30, 71) / 10.0;
   Serial.printf(">>> M%d : %s\n", m + 1,
     f == THERMIQUE ? "derive thermique" : f == VIBRATION ? "vibration forte" : "arret");
 }
 
-// Commandes série : t2 (thermique M2), v3 (vibration M3), s1 (arrêt M1), n (normal), a (auto).
+// Commandes : t2 (thermique M2), v3 (vibration M3), s1 (arret M1), n (normal), a (auto)
 void readCommand() {
   if (!Serial.available()) return;
   String c = Serial.readStringUntil('\n');
   c.trim();
   if (c == "n") { autoMode = false; reset(); Serial.println(">>> Tout normal"); return; }
-  if (c == "a") { autoMode = true; reset(); lastChange = millis(); Serial.println(">>> Mode auto"); return; }
+  if (c == "a") {
+    autoMode = true; reset(); lastChange = millis();
+    waitTime = random(NORMAL_MIN, NORMAL_MAX + 1);
+    Serial.println(">>> Mode auto");
+    return;
+  }
   if (c.length() != 2) return;
   int m = c[1] - '1';
   if (m < 0 || m > 3) return;
@@ -45,74 +66,90 @@ void readCommand() {
   setFault(m, f);
 }
 
-// En automatique : 5 s normales, puis 10 s de défaut sur une machine aléatoire.
 void autoFaults() {
   if (!autoMode) return;
-  unsigned long wait = faultActive ? 10000 : 5000;
-  if (millis() - lastChange < wait) return;
+  if (millis() - lastChange < waitTime) return;
   lastChange = millis();
-  if (faultActive) { reset(); Serial.println(">>> Retour à la normale"); }
-  else { setFault(random(4), (Fault)random(1, 4)); faultActive = true; }
+  if (faultActive) {
+    reset();
+    waitTime = random(NORMAL_MIN, NORMAL_MAX + 1);
+    Serial.println(">>> Retour a la normale");
+  } else {
+    int first = random(4);
+    setFault(first, (Fault)random(1, 4));
+    if (random(100) < 30) {
+      int second = (first + random(1, 4)) % 4;
+      setFault(second, (Fault)random(1, 4));
+    }
+    faultActive = true;
+    waitTime = random(FAULT_MIN, FAULT_MAX + 1);
+  }
 }
 
 void sendMetrics() {
   for (int i = 0; i < 4; i++) {
-    float temp = 65 + noise(2);
-    float vib = 2.0f + noise(0.3f);
-    float cycle = 30 + noise(1);
-    float accelX = noise(0.15f);
-    float accelY = noise(0.15f);
-    float accelZ = 9.81f + noise(0.10f);
-    float current = 12.0f + noise(0.5f);
+    // ---- Valeurs normales ----
+    float temp = 65 + noise(2);          // degres C
+    float vib = 2.0 + noise(0.3);        // mm/s
+    float cycle = 30 + noise(1);         // secondes
+    float current = 12 + noise(0.5);     // amperes
     bool running = true;
 
     if (fault[i] == THERMIQUE) {
-      drift[i] = min(drift[i] + 3.0f, 35.0f);
+      drift[i] = min(drift[i] + driftStep[i], 40.0f);
       temp += drift[i];
-      current += min(drift[i] * 0.04f, 2.0f);
+      current += drift[i] * 0.05;        // la surchauffe augmente un peu le courant
     }
     if (fault[i] == VIBRATION) {
-      vib = 8.0f + noise(1.5f);
-      cycle += 15.0f;
-      accelX = 4.5f + noise(0.6f);
-      accelY = noise(0.6f);
-      current = 17.0f + noise(1.0f);
+      vib = vibLevel[i] + noise(1.0);
+      cycle += cycleExtra[i];
+      current += currentExtra[i];
     }
     if (fault[i] == ARRET) {
       temp = 40 + noise(1);
       vib = 0;
       cycle = 0;
-      accelX = noise(0.03f);
-      accelY = noise(0.03f);
-      accelZ = 9.81f + noise(0.03f);
-      current = fabsf(noise(0.03f));
+      current = 0.2 + noise(0.1);
       running = false;
     }
-    cycle = roundf(cycle * 10.0f) / 10.0f;
-    float piecesPerMin = running && cycle > 0 ? 60.0f / cycle : 0.0f;
 
-    char topic[64], msg[320];
+    // ---- Accelerations (m/s2) : l'amplitude suit la vibration, Z contient la gravite ----
+    float amp = running ? vib * 0.15 : 0.02;
+    float ax = noise(amp);
+    float ay = noise(amp);
+    float az = 9.81 + noise(amp);
+
+    // ---- Quantite produite (pieces/min) : depend du temps de cycle ----
+    float pieces = (running && cycle > 1) ? 60.0 / cycle : 0.0;
+
+    char topic[64], msg[400];
     snprintf(topic, sizeof(topic), "%sM%d/metrics", BASE, i + 1);
     snprintf(msg, sizeof(msg),
-      "{\"machine\":\"M%d\",\"temperature\":%.1f,\"vibration\":%.2f,\"accel_x\":%.3f,\"accel_y\":%.3f,\"accel_z\":%.3f,\"current\":%.2f,\"cycle_time\":%.1f,\"pieces_per_min\":%.3f,\"running\":%s}",
-      i + 1, temp, vib, accelX, accelY, accelZ, current, cycle, piecesPerMin,
-      running ? "true" : "false");
-    if (mqtt.publish(topic, msg)) Serial.printf("PUBLIÉ %s %s\n", topic, msg);
-    else Serial.printf("ÉCHEC MQTT topic=%s\n", topic);
+      "{\"machine\":\"M%d\",\"temperature\":%.1f,\"vibration\":%.2f,"
+      "\"accel_x\":%.2f,\"accel_y\":%.2f,\"accel_z\":%.2f,"
+      "\"current\":%.2f,\"cycle_time\":%.1f,\"pieces_per_min\":%.2f,\"running\":%s}",
+      i + 1, temp, vib, ax, ay, az, current, cycle, pieces, running ? "true" : "false");
+    if (mqtt.publish(topic, msg)) Serial.println(msg);
+    else Serial.printf("MQTT publication impossible sur %s\n", topic);
   }
 }
 
 void connectAll() {
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("Connexion Wi-Fi Wokwi...");
+    Serial.println("Connexion WiFi...");
     WiFi.begin("Wokwi-GUEST", "", 6);
     while (WiFi.status() != WL_CONNECTED) delay(200);
-    Serial.println("Wi-Fi connecté");
+    Serial.println("WiFi OK");
   }
   while (!mqtt.connected()) {
+    Serial.println("Connexion MQTT...");
     String id = "ipr-" + String(random(100000));
-    if (mqtt.connect(id.c_str())) Serial.println("MQTT connecté au broker HiveMQ");
-    else { Serial.printf("Échec MQTT rc=%d, nouvelle tentative\n", mqtt.state()); delay(1000); }
+    if (mqtt.connect(id.c_str())) {
+      Serial.println("MQTT OK");
+    } else {
+      Serial.printf("MQTT echec, code %d\n", mqtt.state());
+      delay(2000);
+    }
   }
 }
 
@@ -120,9 +157,10 @@ void setup() {
   Serial.begin(115200);
   randomSeed(esp_random());
   mqtt.setServer(BROKER, 1883);
-  mqtt.setKeepAlive(30);
+  mqtt.setBufferSize(512);   // messages plus longs que la limite par defaut (256)
   connectAll();
   lastChange = millis();
+  waitTime = random(NORMAL_MIN, NORMAL_MAX + 1);
 }
 
 void loop() {
@@ -130,5 +168,8 @@ void loop() {
   mqtt.loop();
   readCommand();
   autoFaults();
-  if (millis() - lastSend >= 1000) { lastSend = millis(); sendMetrics(); }
+  if (millis() - lastSend >= SEND_EVERY) {
+    lastSend = millis();
+    sendMetrics();
+  }
 }

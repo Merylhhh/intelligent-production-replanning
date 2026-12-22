@@ -245,14 +245,14 @@ def test_acceleration_amplitude_requires_all_axes():
 
 def test_mqtt_health_counts_received_and_rejected_messages_with_reason():
     listener = WokwiListener()
-    listener._on_message(None, None, SimpleNamespace(topic="ipr-maryam-7391/machines/M1/metrics",
+    listener._on_message(None, None, SimpleNamespace(topic="ipr-mounim-7391/machines/M1/metrics",
         payload=b'{"machine":"M1","temperature":"bad"}'))
-    listener._on_message(None, None, SimpleNamespace(topic="ipr-maryam-7391/machines/M9/metrics",
+    listener._on_message(None, None, SimpleNamespace(topic="ipr-mounim-7391/machines/M9/metrics",
         payload=b'{"machine":"M9","temperature":65,"vibration":2,"cycle_time":30,"running":true}'))
 
     health = listener.health()
     assert health["messages_received"] == 2
     assert health["messages_ignored"] == health["messages_rejected"] == 2
-    assert health["last_message_topic"] == "ipr-maryam-7391/machines/M9/metrics"
+    assert health["last_message_topic"] == "ipr-mounim-7391/machines/M9/metrics"
     assert health["last_ignored_reason"] == "unknown_machine"
     assert any("temperature" in reason for reason in health["ignored_reasons"])

@@ -53,3 +53,5 @@ reports/
 tmp/
 temp/
 *.log
+
+wokwi/direct_mqtt/.pio/

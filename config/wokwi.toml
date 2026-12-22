@@ -1,8 +1,8 @@
 [mqtt]
 host = "broker.hivemq.com"
 port = 1883
-topic = "ipr-maryam-7391/machines/+/metrics"
-client_id = "ipr-wokwi-dashboard"
+topic = "ipr-mounim-7391/machines/+/metrics"
+client_id = "ipr-mounim-dashboard"
 reconnect_min_seconds = 1
 reconnect_max_seconds = 30
 message_interval_seconds = 1
@@ -13,7 +13,7 @@ ui_refresh_seconds = 2
 planning_step_minutes = 1
 
 [fallback]
-fallback_generator = true
+fallback_generator = false
 after_seconds = 30
 
 [thresholds]

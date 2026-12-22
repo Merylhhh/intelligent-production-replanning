@@ -267,7 +267,7 @@ def test_direct_wokwi_ingests_and_opens_fault_events_with_a_stale_plan(db,monkey
     for machine,metrics in samples:
         for _ in range(3):
             payload={'machine':machine,**metrics}
-            message=SimpleNamespace(topic=f'ipr-maryam-7391/machines/{machine}/metrics',
+            message=SimpleNamespace(topic=f'ipr-mounim-7391/machines/{machine}/metrics',
                                     payload=__import__('json').dumps(payload).encode())
             listener._on_message(None,None,message)
 
@@ -293,7 +293,7 @@ def test_direct_wokwi_records_normal_measurement_without_any_applied_plan(db,mon
         join_transaction_mode='create_savepoint',expire_on_commit=False))
     listener=WokwiListener()
     payload={'machine':'M1','temperature':65.3,'vibration':2.0,'cycle_time':30.1,'running':True}
-    message=SimpleNamespace(topic='ipr-maryam-7391/machines/M1/metrics',
+    message=SimpleNamespace(topic='ipr-mounim-7391/machines/M1/metrics',
                             payload=__import__('json').dumps(payload).encode())
     listener._on_message(None,None,message)
     assert db.scalar(select(func.count()).select_from(SensorReadingRow))==1
@@ -341,7 +341,7 @@ def test_direct_mqtt_one_second_cycles_confirm_and_clear_each_fault_once(db,monk
             payload={'machine':machine,'temperature':temperature,'vibration':vibration,
                      'cycle_time':cycle,'running':running}
             listener._on_message(None,None,SimpleNamespace(
-                topic=f'ipr-maryam-7391/machines/{machine}/metrics',
+                topic=f'ipr-mounim-7391/machines/{machine}/metrics',
                 payload=json.dumps(payload).encode()))
 
     for phase,duration in [('normal',5),('fault',10),('normal',5)]:
