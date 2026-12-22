@@ -189,3 +189,29 @@ def test_extension_and_repair_keep_past_and_require_approval(db, factory):
     task, result = solve(db)
     assert result[0] and not validate_plan(task["factory"], result[0], task["previous"])
     assert task["advice"]["adjustment"]["reason"] == "RESTART"
+
+
+def test_stop_outlasting_manual_maintenance_owns_only_the_extension(db, factory):
+    from app.models.entities import DetectorStateRow
+    from app.schemas.domain import EventInput
+    from app.services.repair import extend_active
+    factory.receive_event(EventInput(type="MACHINE_DOWN", time=0, duration=120, resource_id="M2"))
+    signal(db, "M2")
+    state = db.get(DetectorStateRow, "M2:WOKWI")
+    extend_active(factory.repo, {"M2":state})
+    assert len(factory.repo.load().blocks) == 1
+    data = factory.repo.load()
+    data.now = 120
+    factory.repo.save(data)
+    extend_active(factory.repo, {"M2":state})
+    extend_active(factory.repo, {"M2":state})
+    assert [(b.start,b.end) for b in factory.repo.load().blocks] == [(0,120),(120,240)]
+    assert overview(db)["status"] == "QUEUED"
+
+
+def test_unique_pre_upgrade_sensor_block_can_recover(db, factory):
+    signal(db, "M2")
+    event = db.scalar(select(EventRow))
+    event.analysis = {k:v for k,v in event.analysis.items() if k != "block_index"}
+    signal(db, "M2", True, offset=10)
+    assert factory.repo.load().blocks[0].end == 1
