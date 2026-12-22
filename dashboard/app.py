@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import streamlit as st
-from dashboard.pages import history, monitoring, overview, planning, resources, sensors, settings
+from dashboard.pages import history, ml, monitoring, overview, planning, resources, sensors, settings
 from dashboard.components.design import install_design, set_workflow_pages, show_flash
 
 st.set_page_config(page_title="Intelligent Production Replanning", page_icon=":material/precision_manufacturing:", layout="wide")
@@ -23,6 +23,7 @@ pages = {
     "validation": st.Page(planning.validation, title="Validation et KPI", icon=":material/fact_check:"),
     "sensors": st.Page(sensors.sensors, title="Sources et capteurs", icon=":material/sensors:"),
     "monitoring": st.Page(monitoring.monitoring, title="Surveillance et événements", icon=":material/monitor_heart:"),
+    "ml": st.Page(ml.ml_page, title="Machine Learning", icon=":material/psychology:"),
     "reoptimization": st.Page(planning.reoptimization, title="Replanification intelligente", icon=":material/autorenew:"),
     "history": st.Page(history.history_exports, title="Historique", icon=":material/history:"),
     "settings": st.Page(settings.settings, title="Paramètres", icon=":material/settings:"),
@@ -32,7 +33,7 @@ navigation = st.navigation({
     "ACCUEIL": [pages["overview"]],
     "PRÉPARER": [pages["orders"], pages["machines"], pages["molds"]],
     "PLANIFIER": [pages["planning"], pages["algorithms"], pages["validation"]],
-    "SURVEILLER": [pages["sensors"], pages["monitoring"]],
+    "SURVEILLER": [pages["sensors"], pages["monitoring"], pages["ml"]],
     "RÉAGIR": [pages["reoptimization"]],
     "ESPACE DE TRAVAIL": [pages["history"], pages["settings"]],
 })

@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from app.api.routes.ml import router as ml_router
 from app.api.routes.production import router
 from app.api.routes.telemetry import router as telemetry_router
 from app.services.workflow import ConflictError
@@ -27,6 +28,7 @@ app = FastAPI(title="Replanification industrielle",version="0.2.0",lifespan=life
               description="MVP synthetique PostgreSQL ; propositions soumises a validation humaine.")
 app.include_router(router,prefix="/api")
 app.include_router(telemetry_router,prefix="/api")
+app.include_router(ml_router,prefix="/api", tags=["ml"])
 
 
 @app.get("/health/mqtt")
