@@ -282,3 +282,76 @@ def request_return(flow, event_id):
     flow.session.flush()
     old.analysis = {**old.analysis, "return_offer": {**offer, "event_id": event.id}}
     return trigger(flow, event.id, recovery=True)
+
+
+def schedule_key(plan):
+    return tuple(sorted((t.operation_id, t.machine_id, t.start) for t in plan.tasks))
+
+
+def retry(flow, version_id, comment):
+    """Reject and search on the same locked revision. Never apply an alternative."""
+    from app.optimizer.cp_sat_model import solve_cp_sat
+    from app.services.workflow import ConflictError, version_dict
+    repo = flow.repo
+    repo.lock()
+    row = repo.version(version_id)
+    current = repo.current()
+    factory = repo.load()
+    if (not row.event_id or not current or row.parent_id != current.id or
+            row.basis_revision != factory.revision or row.state != "PROPOSED"):
+        raise ConflictError("Cette proposition n’est plus ouverte sur le planning actuel.")
+    event = repo.event(row.event_id)
+    if event.status != "ANALYZED":
+        raise ConflictError("Cet événement a déjà été traité.")
+    previous = Plan.model_validate(current.plan)
+    rejected = schedule_key(Plan.model_validate(row.plan))
+    versions = list(flow.session.scalars(select(VersionRow).where(
+        VersionRow.event_id == event.id, VersionRow.parent_id == current.id,
+        VersionRow.basis_revision == factory.revision, VersionRow.state != "FAILED")))
+    excluded = {schedule_key(Plan.model_validate(v.plan)) for v in versions}
+    number = len(excluded) + 1
+    if {t.operation_id for t in previous.tasks} == {op.id for op in factory.operations}:
+        excluded.add(schedule_key(previous))
+    flow.decide(row.id, False, comment)
+    for other in versions:
+        if other.state == "PROPOSED" and schedule_key(Plan.model_validate(other.plan)) == rejected:
+            other.state = "SUPERSEDED"
+            other.configuration = {**other.configuration, "superseded_by": row.id, "superseded_at": stamp()}
+    plan = None
+    for method in ("CP-SAT", "ATC", "EDD"):
+        request = SolveRequest(method=method, seconds=5, mode="MANUAL")
+        try:
+            candidate = (solve_cp_sat(factory, request, previous, excluded=sorted(excluded))
+                         if method == "CP-SAT" else generate(factory, request, previous))
+            if (candidate.status in ("FEASIBLE", "OPTIMAL") and schedule_key(candidate) not in excluded
+                    and not validate_plan(factory, candidate, previous)):
+                plan = candidate
+                break
+        except Exception:
+            LOG.exception("Échec du recalcul %s pour %s", method, event.id)
+    if not plan:
+        message = "Aucune autre solution réalisable trouvée dans le délai avec ces contraintes."
+        event.analysis = {**event.analysis, "retry_error": message}
+        return {"proposal": None, "message": message}
+    new = VersionRow(event_id=event.id, parent_id=current.id, basis_revision=factory.revision,
+                     state="PROPOSED", data_snapshot=factory.model_dump(mode="json"),
+                     configuration=dict(method=plan.method, role="ALTERNATIVE", retry=number,
+                                        rejected_id=row.id, seconds=5, validation="proposition"),
+                     plan=plan.model_dump(mode="json"), kpis=indicators(factory, plan, previous))
+    flow.session.add(new)
+    flow.session.flush()
+    active = [new] + [v for v in versions if v.state == "PROPOSED"]
+    for v in active:
+        if "total_delay" not in v.kpis:
+            v.kpis = indicators(factory, Plan.model_validate(v.plan), previous)
+    active.sort(key=rank)
+    reason = explain(active)
+    for v in active:
+        v.configuration = {**v.configuration, "recommended": v == active[0], "justification": reason}
+    report = event.analysis.get("replanning")
+    analysis = {**event.analysis, "retry_error": None}
+    if report:
+        analysis["replanning"] = {**report, "proposals": [*report["proposals"], new.id],
+            "recommended_id": active[0].id, "recommended_method": active[0].plan["method"], "justification": reason}
+    event.analysis = analysis
+    return {"proposal": version_dict(new), "message": f"Proposition {number} recalculée et vérifiée."}

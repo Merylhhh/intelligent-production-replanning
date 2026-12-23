@@ -1,8 +1,9 @@
 """Routes minces : contrats HTTP, orchestration et exports."""
+from datetime import date
 import csv
 import io
 from typing import Annotated
-from fastapi import APIRouter, Depends, UploadFile, File
+from fastapi import APIRouter, Depends, UploadFile, File, Query
 from fastapi.responses import Response, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
@@ -144,6 +145,12 @@ def reject(version_id: str,decision: Decision,db: DB):
     return Workflow(db).decide(version_id,False,decision.comment)
 
 
+@router.post("/schedules/{version_id}/reject-and-replan")
+def reject_and_replan(version_id: str, decision: Decision, db: DB):
+    from app.services.auto_replanning import retry
+    return retry(Workflow(db), version_id, decision.comment)
+
+
 @router.post("/events",status_code=201)
 def event(request: EventInput,db: DB):
     return Workflow(db).receive_event(request)
@@ -215,7 +222,23 @@ def kpis(db: DB,version_id: str | None = None):
 def simulate(request: SimulationRequest,db: DB):
     from app.simulation.factory import simulate_plan
     row = Workflow(db).repo.version(request.version_id)
-    return simulate_plan(Factory.model_validate(row.data_snapshot),Plan.model_validate(row.plan),request.until)
+    from app.services.daily_history import record_simpy
+    result = simulate_plan(Factory.model_validate(row.data_snapshot),Plan.model_validate(row.plan),request.until)
+    record_simpy(db, row, result)
+    return result
+
+
+@router.get("/history/day")
+def history_day(db: DB, day: date, simulated: bool = False, page: int = Query(1, ge=1)):
+    from app.services.daily_history import daily
+    return daily(db, day, simulated, page)
+
+
+@router.get("/history/day.csv")
+def history_csv(db: DB, day: date, simulated: bool = False):
+    from app.services.daily_history import csv_day
+    return Response(content=csv_day(db, day, simulated), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="historique-{day}.csv"'})
 
 
 @router.get("/exports/{version_id}/{kind}")

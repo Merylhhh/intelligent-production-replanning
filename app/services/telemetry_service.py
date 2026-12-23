@@ -298,7 +298,14 @@ class TelemetryService:
             SensorReadingRow.machine_id==request.machine_id,SensorReadingRow.source=='SIMULATED'))
         start = request.start_time if request.start_time is not None else max(factory.now,latest+request.interval_minutes if latest is not None else factory.now)
         readings = generate_readings(factory,request,start)
-        return self.ingest(IngestRequest(readings=readings,config=request.config,policy_mode=request.policy_mode))
+        result = self.ingest(IngestRequest(readings=readings,config=request.config,policy_mode=request.policy_mode))
+        if result["created"]:
+            from app.services.daily_history import record_run
+            record_run(self.session, readings[0].timestamp, "Capteurs",
+                       dict(**request.model_dump(mode="json"), created=result["created"],
+                            version_id=self.flow.repo.root().applied_id,
+                            first_id=readings[0].id, last_id=readings[-1].id))
+        return result
 
     def _create_event(self, alert: AlertRow, policy: dict, *, automatic: bool = False) -> dict:
         factory = self.flow.repo.load()

@@ -2,7 +2,7 @@
 
 ## Après une panne
 
-Appliquer les migrations jusqu’à `0006` avec `python -m alembic upgrade head`, puis accepter
+Appliquer les migrations jusqu’à `0007` avec `python -m alembic upgrade head`, puis accepter
 un planning initial. Dès que la détection crée un événement de panne, ouvrir
 **Replanification** pour comparer les propositions à l’ancien planning.
 Le calcul démarre côté serveur. Par défaut, l’utilisateur décide de l’application.
@@ -80,7 +80,7 @@ L’index Git n’est pas modifié par les scripts d’installation ou de valida
 | Phase | Implementation |
 |---|---|
 | 1. Collecte | Dataset, commandes CSV, mesures horodatées simulées ou importées, Pydantic |
-| 2. Stockage | 14 tables PostgreSQL, migrations Alembic 0001 à 0006, état EWMA persistant, jumeau |
+| 2. Stockage | 14 tables PostgreSQL, migrations Alembic 0001 à 0007, état EWMA persistant, jumeau |
 | 3. Surveillance | Règles industrielles et capteurs, EWMA, preuve des alertes |
 | 4. Evenements | 4 types, impact, politique explicite, confirmation et traçabilité mesure/alerte/événement |
 | 5. Replanification | CP-SAT, EDD, ATC ; passe fige, interruption/reprise et SimPy |
@@ -281,7 +281,8 @@ Copier `wheelhouse` sur le poste cible, puis :
 4. Dans **Tableau de bord**, ouvrir **Voir le nouveau planning**.
 5. Comparer les propositions disponibles, les opérations déplacées et les quatre indicateurs.
    **Vérifier par simulation** permet de rejouer le scénario sans appliquer le planning.
-6. Confirmer et accepter le nouveau planning ou rejeter la proposition. Consulter **Historique** pour retrouver la décision.
+6. Accepter le nouveau planning ou cliquer sur **Rejeter** pour en demander un autre. La référence reste en place jusqu’à l’acceptation.
+7. Dans **Historique**, choisir une journée et cliquer sur **Exporter CSV** pour télécharger tous les enregistrements, y compris les pages suivantes. Voir le [guide des deux horloges](docs/auto_replanification.md#historique-quotidien).
 
 Vérification automatisée recommandée, sans modifier l’usine principale :
 
@@ -331,7 +332,7 @@ prive ; chaque membre conserve son propre `.env` et sa base locale.
 
 Les migrations versionnent le schema, pas le serveur PostgreSQL : `upgrade head`
 applique les migrations manquantes (`0001` usine, `0002` pipeline capteurs,
-`0003` source Wokwi, `0004` generateur et verite terrain, `0005` remplacement et annulation, `0006` archivage et surveillance). Avant une mise a jour,
+`0003` source Wokwi, `0004` generateur et verite terrain, `0005` remplacement et annulation, `0006` archivage et surveillance, `0007` journal des simulations). Avant une mise a jour,
 creer une sauvegarde. Pour inspecter l'etat :
 
 ```powershell

@@ -61,7 +61,7 @@ def api(method: str, path: str, *, optional: bool = False, **kwargs):
 
 def download(path: str) -> bytes | None:
     try:
-        response = httpx.get(api_url()+"/api"+path,timeout=30)
+        response = httpx.get(api_url()+"/api"+path,timeout=180 if path.startswith("/history/") else 30)
         response.raise_for_status()
         return response.content
     except httpx.HTTPError:

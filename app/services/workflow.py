@@ -48,6 +48,8 @@ class Workflow:
             raise ConflictError("Accepter une proposition a jour avant un nouvel import")
         factory = import_orders_csv(existing,content)
         self.repo.save(factory)
+        from app.services.daily_history import record_orders
+        record_orders(self.session, factory, {o.id for o in existing.orders})
         return factory
 
     def receive_event(self, event: EventInput, *, allow_sensor_stop_chain: bool = False, sensor=False) -> dict:

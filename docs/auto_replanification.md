@@ -8,7 +8,7 @@ Le tableau de bord présente le planning appliqué. La décision se prend dans *
 2. Dans **Planning**, sélectionner **Générer le planning**. Vérifier les délais et le diagramme, puis choisir **Accepter ce planning** ou **Régénérer**. Par défaut, CP-SAT dispose de cinq secondes de résolution. EDD prend le relais si le calcul échoue ou expire.
 3. Dans **Replanification**, utiliser **Simuler une panne**. La machine et l’heure prévues apparaissent avant le clic. Le bouton enregistre de vraies mesures simulées dans l’usine sélectionnée. Pour une démonstration isolée, utiliser une base de démonstration. Le scénario évite les arrêts déjà enregistrés. Un planning accepté et une opération à venir sont nécessaires.
 4. Depuis **Tableau de bord**, choisir **Voir le nouveau planning**. Dans **Replanification**, consulter l’onglet recommandé et l’autre solution si elle est disponible. Les contours violets indiquent les opérations modifiées. Les quatre écarts comparent le retard total, le nombre d’ordres en retard, la fin de production et les changements. Une diminution apparaît en vert et une hausse en rouge. **Vérifier par simulation** lance SimPy sans changer le planning.
-5. Cocher la confirmation puis cliquer sur **Accepter le nouveau planning**. **Rejeter** écarte uniquement la proposition affichée. L’acceptation rend les autres solutions obsolètes. Retrouver les décisions et exports dans **Historique**.
+5. Cocher la confirmation puis cliquer sur **Accepter le nouveau planning**. **Rejeter** conserve la décision et lance la recherche d’une nouvelle proposition. L’acceptation rend les autres solutions obsolètes. Retrouver les décisions et exports dans **Historique**.
 
 ## Détection et déclaration
 
@@ -67,8 +67,27 @@ La migration `0006` ajoute les dates de clôture et d’archivage ainsi que les 
 
 Le script cible les anciens instantanés de règles sans cycle de vie, les événements résolus avant aujourd’hui sans épisode encore suivi, les alertes liées à ces événements et les anciennes alertes sans événement ou dépassées par une panne plus récente. Les décisions en attente restent visibles. Le premier passage a archivé 52 838 alertes et 3 704 événements. Les deux arrêts simulés récents sur M1 et M2 ont été conservés. La table `sensor_readings` comptait 111 016 lignes avant et après l’opération. Aucun relevé n’a été supprimé.
 
-Pour consulter les archives, ouvrir **Historique → Événements et machines → Consulter les archives**. Les alertes sont paginées par groupes de 100.
+Les archives sont incluses dans la journée sélectionnée sous **Historique → Événements et machines**. La colonne d’archivage permet de les repérer.
 
 ### Tests ciblés
 
 `python -m pytest -q tests/test_surveillance.py tests/test_dashboard.py tests/test_telemetry_postgres.py` couvre les mesures normales, la panne à plusieurs signaux, l’unicité de l’événement, le calcul automatique, la reprise, le rendu des cartes et l’archivage dans la base de test.
+
+## Historique quotidien
+
+Exécuter `python -m alembic upgrade head` avant de relancer l’API. La migration `0007` crée le journal PostgreSQL des exécutions, des traces SimPy, des fins de tâches et des imports de commandes. Les mesures restent dans leur table d’origine. Les traces SimPy qui ont disparu avant cette migration ne peuvent pas être reconstituées.
+
+Un calendrier commun à tous les onglets s’ouvre sur aujourd’hui. La journée va du minuit local inclus au prochain minuit exclu, en Europe/Paris. Cette borne couvre les fractions de seconde et les changements d’heure.
+
+- **Enregistrement** utilise les heures d’écriture réelles. Choisir cette horloge pour retrouver tous les essais lancés aujourd’hui.
+- **Simulation** utilise les heures des mesures, les minutes de production et les traces simulées. Les versions et les décisions suivent la mesure liée ou l’horloge de l’usine sauvegardée. Leurs dates réelles restent affichées. L’usine de démonstration commence le 5 janvier 2026.
+- **Exporter CSV** télécharge toute la sélection, y compris les archives et les pages qui ne sont pas visibles. Le fichier utilise UTF-8 avec signature et le séparateur point-virgule. La colonne Section distingue mesures, événements, alertes, décisions, ordres, opérations et traces. Les champs complémentaires sont dans Données JSON. Les exports par version sont toujours disponibles.
+- Pour vérifier la persistance, lancer deux séquences de capteurs et deux vérifications SimPy, redémarrer le serveur, puis consulter la même journée. Les résultats restent associés à leur identifiant d’exécution.
+
+## Redemander un planning
+
+Dans **Replanification**, **Rejeter** appelle `POST /api/schedules/{version_id}/reject-and-replan`. Le serveur verrouille la révision, enregistre le rejet et relance CP-SAT pendant cinq secondes au maximum hors démarrage du processus. Au moins une affectation ou une heure de début doit changer par rapport à chaque planning déjà présenté sur cet incident. Le passé reste figé. ATC et EDD peuvent fournir une autre solution si elle est distincte et validée.
+
+Le tableau **Propositions successives** conserve les statuts et les identifiants. Le refus d’une proposition écarte aussi sa copie éventuelle dans l’autre onglet. La référence appliquée reste inchangée jusqu’à confirmation. Si aucune alternative n’est trouvée, la page l’indique sans présenter de résultat invalide. Le rejet simple de l’API reste disponible pour les outils experts.
+
+Vérification ciblée avec `python -m pytest -q tests/test_daily_history.py tests/test_dashboard.py`. Les tests utilisent la base de test et les doubles d’interface. Ils couvrent notamment la pagination, les limites de journée, les rejets successifs, le cas où toutes les opérations sont figées et l’acceptation finale.

@@ -146,3 +146,13 @@ class DetectorStateRow(Base):
     config: Mapped[dict] = mapped_column(JSONB)
     state: Mapped[dict] = mapped_column(JSONB)
     __table_args__ = (UniqueConstraint('machine_id','source',name='uq_detector_stream'),)
+
+
+class SimulationHistoryRow(Base):
+    __tablename__ = "simulation_history"
+    id: Mapped[str] = mapped_column(String(100), primary_key=True, default=identifier)
+    kind: Mapped[str] = mapped_column(String(30))
+    run_id: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    simulated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    payload: Mapped[dict] = mapped_column(JSONB)

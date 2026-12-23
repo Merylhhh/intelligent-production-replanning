@@ -23,7 +23,7 @@ def machine_state(machine: dict, tasks: list[dict], now: int) -> tuple[str, str]
 
 
 def event_rows(events: list[dict]) -> list[dict]:
-    return [dict(Événement=label(e['payload']['type']),Ressource=e['payload'].get('resource_id') or 'Ordre client',
+    return [dict(Heure=e.get("instant",e.get("created_at")), Archivé=bool(e.get("archived_at")), Événement=label(e['payload']['type']),Ressource=e['payload'].get('resource_id') or 'Ordre client',
                  Instant=e['payload']['time'],Durée=e['payload'].get('duration',0),
                  Statut=label(e['status']),Retour=e.get('closed_at') or '—',Identifiant=e['id'],
                  Origine={'SENSOR_POLICY':'Détection de mesures','SENSOR_RETURN':'Retour confirmé'}.get(e.get('analysis',{}).get('origin'),'Déclaration manuelle'),

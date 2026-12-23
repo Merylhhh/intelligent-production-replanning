@@ -56,6 +56,9 @@ class UIBackend:
                 '/telemetry/live':{'connected':True, 'stale':5, 'alerts':[], 'readings':[],
                     'machines':[dict(machine_id=m['id'],status='NO_DATA',age=None,sample={}) for m in twin['machines']]},
                 '/telemetry/readings':[],'/telemetry/alerts':[]}
+            if path == "/history/day":
+                return dict(versions=self.history,events=self.events,decisions=[],machines=[],orders=[],runs=[],trace=[],
+                            readings=[],alerts=[],counts=dict(alerts=0,readings=0,trace=0),page_size=200)
             if path.endswith('/recommendation'):
                 return dict(dqn=dict(method='ATC', version='dqn-preview', scores={'EDD':-4.,'ATC':-1.,'CP-SAT':-2.}))
             if path=='/schedules/compare':
@@ -543,3 +546,22 @@ def test_live_cards_status_and_selection(ui_backend, monkeypatch):
     assert any(":green-badge[Normal]" in item.value for item in page.markdown)
     assert not any(b.label == "Replanifier" for b in page.button)
     assert not any(path == "/telemetry/readings" for _, path, _ in ui_backend.calls)
+
+
+def test_history_uses_one_day_for_every_section(ui_backend,monkeypatch):
+    from datetime import date
+    import dashboard.pages.history as history
+    original = history.api
+    def history_api(method,path,**kwargs):
+        data = original(method,path,**kwargs)
+        if path == "/history/day" and kwargs["params"]["day"] == "2001-01-01":
+            data.update(versions=[],events=[])
+        return data
+    monkeypatch.setattr(history,"api",history_api)
+    page = page_test("history","history_exports")
+    assert len(page.date_input) == 1 and not page.exception
+    assert len(page.tabs) == 6
+    page.date_input[0].set_value(date(2001,1,1)).run()
+    assert not page.exception and not page.dataframe
+    assert any("Aucune donnée" in i.value for i in page.info)
+    assert ui_backend.calls[-1][2]["params"]["day"] == "2001-01-01"

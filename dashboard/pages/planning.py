@@ -335,8 +335,11 @@ def compare_version(current, selected, twin):
         flash("Nouveau planning appliqué.")
         st.rerun()
     if right.button("Rejeter", key="reject-"+key, width="stretch"):
-        api("POST", f"/schedules/{key}/reject", json={"comment": "Proposition rejetée"})
-        flash("Proposition rejetée. Le planning appliqué reste en place.")
+        with st.spinner("Recherche d’une autre solution réalisable…"):
+            result = api("POST", f"/schedules/{key}/reject-and-replan", json={"comment": "Proposition rejetée"})
+        if result["proposal"]:
+            st.session_state["retry-focus"] = result["proposal"]["id"]
+            flash(result["message"])
         st.rerun()
 
 
@@ -423,14 +426,21 @@ def reoptimization():
         st.caption(f"Choix de l’IA · {report['dqn_method']}. Le mode assisté conserve la meilleure solution après comparaison avec CP-SAT.")
     if report.get("fallback"):
         st.warning(report["fallback"])
-    versions = [v for v in api("GET", "/schedules/history") if v.get("event_id") == event["id"]
-                and is_open(v, current, twin)]
+    if analysis.get("retry_error"):
+        st.warning(analysis["retry_error"])
+    attempts = [v for v in api("GET", "/schedules/history") if v.get("event_id") == event["id"]]
+    if any(v["state"] == "REJECTED" for v in attempts):
+        with st.expander("Propositions successives"):
+            st.dataframe([{"Version": v["id"][:8], "Heure": v["created_at"], "Méthode": v["plan"]["method"],
+                           "Statut": "En attente" if v["state"] == "PROPOSED" else label(v["state"])}
+                          for v in attempts], hide_index=True)
+    versions = [v for v in attempts if is_open(v, current, twin)]
     latest = {}
     for v in versions:
         cfg = v["configuration"]
         role = cfg.get("role") or ("ASSISTED" if cfg.get("mode") == "ASSISTED" and
                                    not cfg.get("rl", {}).get("fallback") else v["plan"]["method"])
-        latest[role] = v
+        latest[v["id"] if role == "ALTERNATIVE" else role] = v
     if not report:
         for version in versions:
             reason = version["configuration"].get("rl", {}).get("fallback")
@@ -438,24 +448,30 @@ def reoptimization():
                 st.warning(reason)
                 break
     if not latest:
+        if analysis.get("retry_error"):
+            return
         st.warning(report.get("justification") if report and not report["proposals"]
                    else "Aucune proposition ouverte. Consultez l’historique ou le calcul en mode expert.")
         return
     choices = sorted(latest.items(), key=lambda item: item[0] != "ASSISTED")
     recommended = next((v for _, v in choices if v["configuration"].get("recommended")), None)
     if recommended:
-        st.info(f"Recommandation · {recommended['plan']['method']}. {report['justification']}")
+        st.info(f"Recommandation · {recommended['plan']['method']}. {recommended['configuration']['justification']}")
     elif not report:
         def score(item):
             values = indicators(item[1], twin)
             return (*list(values.values())[:3], item[1]["kpis"]["changed_operations"])
         recommended = min(choices, key=score)[1]
         st.info(f"Recommandation · {recommended['plan']['method']}. Priorité au retard, puis à la fin de production et aux changements.")
-    titles = [("Assisté par l'IA (Double DQN)" if role == "ASSISTED" else v["plan"]["method"])
+    titles = [(f"Proposition {v['configuration']['retry']} · {v['plan']['method']}" if v["configuration"].get("role") == "ALTERNATIVE"
+               else "Assisté par l'IA (Double DQN)" if role == "ASSISTED" else v["plan"]["method"])
               + (" · Recommandée" if v is recommended else "") for role, v in choices]
     default = next((name for name in titles if "Recommandée" in name), titles[0])
+    focus = st.session_state.get("retry-focus")
+    default = next((name for name, (_, v) in zip(titles, choices) if v["id"] == focus), default)
     for tab, (_, version) in zip(st.tabs(titles, default=default), choices):
         with tab:
+            st.caption("En attente de votre décision · " + version["id"][:8])
             compare_version(current, version, twin)
 
 
