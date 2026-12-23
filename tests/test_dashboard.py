@@ -182,7 +182,7 @@ def test_initial_planning_calls_backend(ui_backend):
 def test_decision_buttons_use_real_contract(ui_backend,button,suffix):
     page = page_test('planning','validation')
     page = next(x for x in page.radio if x.label=='Décision').set_value(button).run()
-    page = next(x for x in page.checkbox if x.label==f"Je confirme : {button.lower()} cette version").check().run()
+    page = next(x for x in page.checkbox if x.label==f"Je confirme mon choix · {button}").check().run()
     next(x for x in page.button if x.label=='Confirmer la décision').click().run()
     assert not page.exception
     assert any(c[:2]==('POST',f'/schedules/proposal-002/{suffix}') for c in ui_backend.calls)
@@ -225,7 +225,7 @@ def test_initial_empty_state_does_not_invent_a_schedule(ui_backend):
     ui_backend.alerts = []
     page = page_test('overview','overview')
     assert not page.exception
-    assert any('Aucun planning appliqué' in item.value for item in page.markdown)
+    assert any('Aucun planning actif' in item.value for item in page.markdown)
     assert all(method=='GET' for method,_,_ in ui_backend.calls)
 
 
@@ -597,3 +597,51 @@ def test_planning_guides_to_resources(ui_backend,empty,monkeypatch):
     page = page_test("planning","initial_planning")
     assert not page.exception and page.warning
     assert any(b.label == "Ordres et ressources" for b in page.button)
+
+
+def test_history_operator_columns(ui_backend, monkeypatch):
+    original = ui_backend.api
+
+    def with_samples(method, path, **kwargs):
+        data = original(method, path, **kwargs)
+        if path == "/history/day":
+            assert kwargs["params"]["newest"]
+            data["readings"] = [dict(instant="2026-12-24T10:00:00", machine_id="M1",
+                                     running=value, source="WOKWI", fault_label="normal") for value in (True, False)]
+            data["counts"]["readings"] = 2
+        return data
+
+    monkeypatch.setattr("dashboard.pages.history.api", with_samples)
+    page = page_test("history", "history_exports")
+    assert not page.exception
+    frame = page.dataframe[0].value
+    assert list(frame.columns) == ["Heure","Machine","Température (°C)","Vibration (mm/s)",
+        "Accélération X (m/s²)","Accélération Y (m/s²)","Accélération Z (m/s²)",
+        "Courant (A)","Temps de cycle (s)","Production (pièces/min)","En marche"]
+    assert frame["En marche"].tolist() == ["Oui", "Non"]
+
+
+def test_operator_vocabulary(ui_backend):
+    import re
+    banned = re.compile(r"\b(?:références?|versions?|révisions?|plan [AB]|Double DQN|DQN|PPO|RL|agents?|"
+                        r"modèles?|EWMA|makespan|CP-SAT|EDD|ATC|MQTT|payload|faisabilité|repli|fallback|sources?)\b", re.I)
+    for module, name in [("overview","overview"), ("resources","catalog"), ("planning","initial_planning"),
+                         ("monitoring","live"), ("planning","reoptimization"), ("history","history_exports")]:
+        page = page_test(module,name)
+        assert not page.exception
+        for node in page:
+            if node.type == "expander" and node.label == "Détails techniques":
+                continue
+            if node.type == "dataframe":
+                if "Méthode" in node.value.columns and name == "reoptimization":
+                    continue
+                text = node.value.to_string()
+            elif node.type in ("title","subheader","caption","markdown","info","warning","error","success","header"):
+                text = re.sub("<[^>]+>", "", node.value)
+            elif node.type in ("button","checkbox","selectbox","radio","metric","tab","expander","number_input","download_button"):
+                text = node.label + " " + str(getattr(node.proto,"help",""))
+            else:
+                continue
+            assert not banned.search(text), (name,text[:150])
+        if name == "reoptimization":
+            assert sum(b.label == "Accepter le nouveau planning" for b in page.button) == 1

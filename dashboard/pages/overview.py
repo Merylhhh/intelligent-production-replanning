@@ -1,6 +1,6 @@
 """État de la production et accès à la prochaine décision."""
 import streamlit as st
-from dashboard.components.charts import gantt
+from dashboard.pages.planning import planning_result
 from dashboard.components.client import api
 from dashboard.components.design import empty_state, metric_card, page_header, workflow_switch
 from dashboard.pages.monitoring import active_alerts
@@ -43,10 +43,8 @@ def production():
             if st.button("Ouvrir la replanification", type="primary"):
                 workflow_switch("reoptimization")
     if current:
-        st.subheader("Planning appliqué")
-        st.caption("Les bandes indiquent les opérations prévues sur chaque machine.")
-        gantt(current, twin["origin"], now=now, blocks=twin["blocks"], key="home-plan", show_table=False)
+        planning_result(current, twin, applied=True)
     else:
-        empty_state("Aucun planning appliqué.", "Générez votre premier planning.")
+        empty_state("Aucun planning actif.", "Générez votre premier planning.")
         if not pending and st.button("Ouvrir le planning", type="primary"):
             workflow_switch("planning")

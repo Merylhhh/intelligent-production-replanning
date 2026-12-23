@@ -157,7 +157,20 @@ def test_review_screen_uses_saved_versions(db, monkeypatch):
     page = AppTest.from_string("from dashboard.pages.planning import reoptimization\nreoptimization()",
                                default_timeout=30).run()
     assert not page.exception
-    assert any("Recommandation" in item.value for item in page.info)
-    assert any(item.label == "Accepter le nouveau planning" for item in page.button)
-    assert len(page.get("plotly_chart")) == 2 * len(event.analysis["replanning"]["proposals"])
+    assert not any("Recommandation" in item.value for item in page.info)
+    assert {"Planning actif", "Nouveau planning proposé"} <= {item.value for item in page.subheader}
+    choices = [item.key for item in page.button if item.label == "Accepter le nouveau planning"]
+    assert choices == ["accept-" + event.analysis["replanning"]["recommended_id"]]
+    assert len(page.get("plotly_chart")) == 2
     assert flow.repo.current().id == original
+
+
+def test_manual_mode_blocks_automatic_acceptance(db, monkeypatch):
+    monkeypatch.setattr(auto, "mode", lambda: "proposition")
+    flow, original = start(db)
+    event_id = failure(db)
+    choice = flow.repo.event(event_id).analysis["replanning"]["recommended_id"]
+    with pytest.raises(ConflictError):
+        flow.decide(choice, True, "Automatique", automatic=True)
+    assert flow.repo.current().id == original
+    assert flow.repo.version(choice).state == "PROPOSED"

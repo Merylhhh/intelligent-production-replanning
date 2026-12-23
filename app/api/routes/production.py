@@ -229,15 +229,16 @@ def simulate(request: SimulationRequest,db: DB):
 
 
 @router.get("/history/day")
-def history_day(db: DB, day: date, simulated: bool = False, page: int = Query(1, ge=1)):
+def history_day(db: DB, day: date, simulated: bool = False, page: int = Query(1, ge=1),
+                machine_id: str | None = None, newest: bool = False, alert_page: int | None = Query(None, ge=1)):
     from app.services.daily_history import daily
-    return daily(db, day, simulated, page)
+    return daily(db, day, simulated, page, machine_id, newest, alert_page)
 
 
 @router.get("/history/day.csv")
-def history_csv(db: DB, day: date, simulated: bool = False):
+def history_csv(db: DB, day: date, simulated: bool = False, machine_id: str | None = None):
     from app.services.daily_history import csv_day
-    return Response(content=csv_day(db, day, simulated), media_type="text/csv",
+    return Response(content=csv_day(db, day, simulated, machine_id), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="historique-{day}.csv"'})
 
 

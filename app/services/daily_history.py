@@ -48,7 +48,7 @@ def bounds(day):
     return tuple(datetime.combine(d, time.min, PARIS) for d in (day, day+timedelta(days=1)))
 
 
-def queries(day, simulated):
+def queries(day, simulated, machine_id=None, newest=False):
     start, end = bounds(day)
     def during(column):
         return (column >= start) & (column < end)
@@ -89,7 +89,11 @@ def queries(day, simulated):
     yield "trace", select(h).where(during(journal_time), h.kind.in_(["Trace","Fin"])).order_by(journal_time,h.id)
     yield "alerts", select(a, alert_time.label("instant")).outerjoin(r, r.id == a.reading_id).where(
         during(alert_time)).order_by(alert_time,a.id)
-    yield "readings", select(r).where(during(observation)).order_by(observation,r.id)
+    readings = select(r).where(during(observation))
+    if machine_id:
+        readings = readings.where(r.machine_id == machine_id)
+    sort = (observation.desc(), r.id.desc()) if newest else (observation, r.id)
+    yield "readings", readings.order_by(*sort)
 
 
 def present(section, row, simulated):
@@ -110,7 +114,8 @@ def present(section, row, simulated):
         return {**item.payload, "id": item.id, "event_id": item.event_id,
                     "instant": local(row.instant), "archived_at": local(item.archived_at), "policy": item.policy}
     if section == "readings":
-        return {**item.payload, "id":item.id, "analysis":item.analysis, "recorded_at":local(item.recorded_at),
+        return {**item.payload, "id":item.id, "machine_id":item.machine_id, "source":item.source,
+                "planning_time":item.planning_time, "analysis":item.analysis, "recorded_at":local(item.recorded_at),
                 "instant":local(item.observed_at if simulated else item.recorded_at),
                 "timestamp":local(item.observed_at), "fault_label":item.fault_label, "fault_id":item.fault_id}
     return dict(id=item.id, run_id=item.run_id, kind=item.kind, created_at=local(item.created_at),
@@ -119,14 +124,15 @@ def present(section, row, simulated):
                 simulated_at=local(item.simulated_at), payload=item.payload)
 
 
-def daily(db, day, simulated, page):
+def daily(db, day, simulated, page, machine_id=None, newest=False, alert_page=None):
     result = {"counts": {}}
     orders = {}
-    for name, query in queries(day, simulated):
+    for name, query in queries(day, simulated, machine_id, newest):
         if name in ("readings", "alerts", "trace"):
             count = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
             result["counts"][name] = count
-            offset = min(page-1, max(0, (count-1)//PAGE)) * PAGE
+            number = alert_page if name == "alerts" and alert_page else page
+            offset = min(number-1, max(0, (count-1)//PAGE)) * PAGE
             query = query.offset(offset).limit(PAGE)
         items = result[name] = [present(name, row, simulated) for row in db.execute(query)]
         if name in ("versions", "runs", "trace"):
@@ -142,13 +148,18 @@ def daily(db, day, simulated, page):
     return result
 
 
-def csv_day(db, day, simulated):
+READING_COLUMNS = ("source", "fault_label", "fault_id", "planning_time", "temperature_c", "vibration_mm_s",
+                   "acceleration_x_m_s2", "acceleration_y_m_s2", "acceleration_z_m_s2", "accel_amplitude",
+                   "current_a", "cycle_time_s", "pieces_per_min", "produced_quantity", "running", "analysis")
+
+
+def csv_day(db, day, simulated, machine_id=None):
     raw = io.BytesIO()
     buffer = io.TextIOWrapper(raw, encoding="utf-8-sig", newline="")
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(["Section", "Date et heure", "Identifiant", "Machine ou ressource", "Type ou état",
                      "Température °C", "Vibration mm/s", "Courant A", "Version", "Événement",
-                     "Heure simulée", "Enregistrement", "Données JSON"])
+                     "Heure simulée", "Enregistrement", *READING_COLUMNS, "Données JSON"])
     names = dict(readings="Mesure", events="Événement", machines="Machine", versions="Planning",
                  decisions="Décision", alerts="Alerte", runs="Simulation", trace="Trace")
     def safe(value):
@@ -166,11 +177,13 @@ def csv_day(db, day, simulated):
                   state, obj.get("temperature_c"), obj.get("vibration_mm_s"), obj.get("current_a"),
                   obj.get("version_id") or payload.get("version_id"), obj.get("event_id"),
                   obj.get("timestamp") or obj.get("simulated_at"), obj.get("created_at") or obj.get("recorded_at"),
+                  *(obj.get(k) if k != "analysis" else json.dumps(obj.get(k), ensure_ascii=False)
+                    for k in READING_COLUMNS),
                   json.dumps(obj, ensure_ascii=False, separators=(",", ":"))]
         writer.writerow(map(safe, values))
 
     seen_orders = set()
-    for name, query in queries(day, simulated):
+    for name, query in queries(day, simulated, machine_id):
         for row in db.execute(query.execution_options(yield_per=500)):
             item = present(name, row, simulated)
             if name in ("versions", "runs", "trace"):

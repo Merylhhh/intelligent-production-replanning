@@ -29,7 +29,7 @@ def machines(*, embedded=False) -> None:
         ('Total', len(twin['machines']), '▦', 'Machines déclarées'),
         ('Disponibles', sum(m['state'] == 'AVAILABLE' for m in twin['machines']), '✓', 'État actuel'),
         ('En panne', sum(m['state'] == 'DOWN' for m in twin['machines']), '!', 'État actuel'),
-        ('Utilisation moyenne', f"{sum(kpis.get('utilization', {}).values()) / len(kpis['utilization']):.0%}" if kpis.get('utilization') else '—', '◴', 'Plan appliqué'),
+        ('Utilisation moyenne', f"{sum(kpis.get('utilization', {}).values()) / len(kpis['utilization']):.0%}" if kpis.get('utilization') else '—', '◴', 'Planning actif'),
     ]
     columns = st.columns(4)
     for col, args in zip(columns, values):
@@ -60,7 +60,7 @@ def machines(*, embedded=False) -> None:
                     st.caption('Utilisation disponible après acceptation d’un planning.')
                 st.write(f'**Opération en cours**  {operation}')
                 stop = kpis.get('downtime', {}).get(machine['id'])
-                st.caption(f"Arrêt cumulé de la référence : {stop if stop is not None else '—'} min · Capacité : {machine['capacity']} unités")
+                st.caption(f"Arrêt cumulé du planning actif : {stop if stop is not None else '—'} min · Capacité : {machine['capacity']} unités")
                 with st.expander('Calendrier et caractéristiques'):
                     st.caption(f"Coefficient de vitesse : {machine['speed']}")
                     st.dataframe(pd.DataFrame([{'Début (min)': w['start'], 'Fin (min)': w['end']} for w in machine['calendar']]),
@@ -72,12 +72,12 @@ def machines(*, embedded=False) -> None:
 def molds(*, embedded=False) -> None:
     molds = api('GET', '/molds')
     current = api('GET', '/schedules/current', optional=True)
-    if not embedded and page_header('Moules', 'Compatibilités, quantités et affectations au planning appliqué.',
+    if not embedded and page_header('Moules', 'Compatibilités, quantités et affectations au planning actif.',
                    action_label='Actualiser', action_icon=':material/refresh:', action_key='refresh-molds'):
         st.rerun()
     available = sum(m['state'] == 'AVAILABLE' for m in molds)
     values = [
-        ('Total', len(molds), '◇', 'Références de moules'),
+        ('Total', len(molds), '◇', 'Moules enregistrés'),
         ('Disponibles', available, '✓', 'État actuel'),
         ('Indisponibles', len(molds) - available, '!', 'État actuel'),
         ('Exemplaires', sum(m['quantity'] for m in molds), '▤', 'Quantité déclarée'),
@@ -113,7 +113,7 @@ def molds(*, embedded=False) -> None:
 def csv_import() -> None:
     st.caption('CSV UTF-8, colonnes exactes, 2 Mo maximum. Les ordres sont vérifiés avant leur ajout.')
     example = 'id,product_id,quantity,received,deadline,priority\nCSV-03,P1,40,120,450,5\n'
-    st.download_button('Télécharger le modèle CSV', example.encode('utf-8-sig'), 'modele-ordres.csv', 'text/csv')
+    st.download_button('Télécharger un exemple CSV', example.encode('utf-8-sig'), 'modele-ordres.csv', 'text/csv')
     uploaded = st.file_uploader('Fichier de commandes', type=['csv'])
     confirmed = st.checkbox('Je confirme l’import des commandes de ce fichier',
                             key='confirm-orders-csv', disabled=uploaded is None)
@@ -122,7 +122,7 @@ def csv_import() -> None:
         result = api('POST', '/orders/import', files={'file': (uploaded.name, uploaded.getvalue(), 'text/csv')})
         st.session_state['orders-imported'] = True
         from dashboard.components.design import flash
-        flash(f"Import terminé : {result['orders']} ordres en base. Générez une proposition à jour.")
+        flash(f"Import terminé : {result['orders']} ordres enregistrés. Générez une proposition à jour.")
         st.rerun()
 
 
@@ -143,7 +143,7 @@ def orders(*, embedded=False) -> None:
     summary = [
         ('Total', len(orders), '▤', 'Ordres enregistrés'),
         ('En cours', sum(order['status'] == 'IN_PROGRESS' for order in orders), '↻', 'Statut actuel'),
-        ('En retard', late_value, '⌛', 'D’après le plan appliqué' if current else 'Aucun plan appliqué'),
+        ('En retard', late_value, '⌛', 'D’après le planning actif' if current else 'Aucun planning actif'),
         ('Priorité élevée', high_priority, '!', f'Seuil : ≥ {HIGH_PRIORITY_THRESHOLD}/10'),
     ]
     columns = st.columns(4)
@@ -168,7 +168,7 @@ def orders(*, embedded=False) -> None:
         display_frame = frame.copy()
         if not display_frame.empty:
             display_frame['Priorité'] = display_frame['Priorité'].map(priority_display)
-        st.caption(f'{len(frame)} ordre(s) affiché(s) · retards estimés selon le plan appliqué')
+        st.caption(f'{len(frame)} ordre(s) affiché(s) · retards estimés selon le planning actif')
         if frame.empty:
             empty_state('Aucun ordre ne correspond aux filtres.')
         else:

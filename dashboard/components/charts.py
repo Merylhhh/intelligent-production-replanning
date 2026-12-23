@@ -78,7 +78,7 @@ def build_gantt(version: dict, origin: str, now: int = 0, blocks: list[dict] | N
 def gantt(version: dict, origin: str, *, now: int = 0, blocks: list[dict] | None = None,
           key: str | None = None, show_table: bool = True, moved=()) -> None:
     if not version['plan']['tasks']:
-        empty_state('Aucune opération à afficher.','Cette version ne contient pas de planning exploitable.')
+        empty_state('Aucune opération à afficher.','Vérifiez les ordres et les machines disponibles.')
         return
     st.plotly_chart(build_gantt(version,origin,now,blocks,moved),width='stretch',key=key,
                     config={'displaylogo':False,'scrollZoom':False})

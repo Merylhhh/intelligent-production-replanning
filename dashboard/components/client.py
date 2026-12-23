@@ -1,4 +1,5 @@
 """Toutes les actions du dashboard passent par l'API, jamais par SQL directement."""
+import logging
 import os
 from pathlib import Path
 
@@ -40,22 +41,28 @@ def api(method: str, path: str, *, optional: bool = False, **kwargs):
         if optional and response.status_code == 404:
             return None
         if response.status_code >= 500 and kwargs.get("json", {}).get("method") == "CP-SAT":
+            logging.warning("Calcul %s indisponible (%s)", path, response.status_code)
             return None
         if response.is_error:
             try:
                 detail = response.json().get("detail",response.json())
             except ValueError:
                 detail = "Reponse du backend illisible"
-            st.error(f"Erreur API {response.status_code} : {detail}")
+            logging.warning("Erreur %s %s %s : %s", method, path, response.status_code, detail)
+            st.error("La situation a changé. Actualisez la page et vérifiez le planning actif."
+                     if response.status_code == 409 else
+                     "Action impossible. Vérifiez les données saisies puis réessayez.")
             st.stop()
         return response.json()
     except httpx.TimeoutException:
+        logging.exception("Délai dépassé %s", path)
         if kwargs.get("json", {}).get("method") == "CP-SAT":
             return None
-        st.error("Le serveur a mis trop de temps à répondre.")
+        st.error("La réponse tarde. Actualisez la page dans un instant.")
         st.stop()
     except httpx.HTTPError:
-        st.error("Backend inaccessible. Lancer uvicorn app.main:app --reload et verifier PostgreSQL.")
+        logging.exception("Connexion impossible %s", path)
+        st.error("Connexion interrompue. Vérifiez votre connexion puis actualisez la page.")
         st.stop()
 
 
@@ -65,5 +72,6 @@ def download(path: str) -> bytes | None:
         response.raise_for_status()
         return response.content
     except httpx.HTTPError:
-        st.error("Export indisponible ; verifier le backend et la version choisie.")
+        logging.exception("Connexion impossible %s", path)
+        st.error("Export indisponible. Actualisez la page et réessayez.")
         return None

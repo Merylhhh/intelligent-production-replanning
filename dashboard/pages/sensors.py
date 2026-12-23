@@ -303,12 +303,12 @@ def sensors() -> None:
                 help='La validation des plannings dépend du mode configuré sur le serveur.')
             with st.expander('Seuils de détection et durées estimées'):
                 st.caption('La moyenne mobile pondérée (EWMA) donne plus de poids aux mesures récentes.')
-                st.caption('Référence fictive, non calibrée sur une usine. Les paramètres sont conservés par machine/source pour ne pas réinitialiser l’historique silencieusement.')
+                st.caption('Valeur fictive, non calibrée sur une usine. Les paramètres sont conservés par machine/source pour ne pas réinitialiser l’historique silencieusement.')
                 if existing:
                     st.caption('Flux existant : paramètres verrouillés pour préserver la continuité de détection.')
                 a,b,c = st.columns(3)
                 target = a.number_input('Cible température (°C)',min_value=-50.,max_value=400.,value=float(config['target_temperature']),disabled=bool(existing))
-                sigma = b.number_input('Écart-type de référence',min_value=.01,max_value=100.,value=float(config['baseline_sigma']),disabled=bool(existing))
+                sigma = b.number_input('Écart-type habituel',min_value=.01,max_value=100.,value=float(config['baseline_sigma']),disabled=bool(existing))
                 alpha = c.number_input('Coefficient EWMA λ',help='Poids des dernières mesures dans la moyenne mobile.',min_value=.01,max_value=1.,value=float(config['alpha']),disabled=bool(existing))
                 limit_sigma = a.number_input('Largeur des limites (σ)',min_value=1.,max_value=6.,value=float(config['limit_sigma']),disabled=bool(existing))
                 warmup = b.number_input('Mesures de chauffe',min_value=2,max_value=100,value=config['warmup'],disabled=bool(existing))
@@ -324,7 +324,7 @@ def sensors() -> None:
                                'temperature_limit':temperature_limit,'stop_minutes':stop_minutes,'precaution_minutes':precaution_minutes})
             result = api('POST','/telemetry/simulate',json=payload)
             decision = ("Planning appliqué automatiquement." if result.get("applied_plan_changed")
-                        else "Planning appliqué inchangé.")
+                        else "Planning actif inchangé.")
             flash(f"{result['created']} mesures stockées, {len(result['alerts'])} alerte(s). {decision}")
             st.rerun()
     with measures:

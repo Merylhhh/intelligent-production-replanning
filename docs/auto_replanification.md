@@ -112,3 +112,49 @@ Le moteur de replanification après incident conserve sa gestion habituelle des 
 Exécuter `python -m pytest -q tests/test_initial_planning.py tests/test_dashboard.py` avec PostgreSQL de test configuré. Les scénarios couvrent la première acceptation, la génération avec une panne en attente, le remplacement explicite, les trois méthodes sur une machine arrêtée, le repli EDD, les échecs et les ressources manquantes. Le test de parcours vérifie aussi le bandeau du tableau de bord et les propositions automatiques de **Replanification**.
 
 **Reprise anticipée.** Si une machine redémarre avant la fin estimée de son arrêt, la partie future de la pause peut être retirée. Les pauses déjà écoulées, le début, les ressources et la durée de travail restent inchangés. Le validateur contrôle cette distinction pour éviter le rejet injustifié des plannings après reprise.
+
+
+## Planning actif et interface du planificateur
+
+Le planning actif est celui que désigne `ScheduleRow.applied_id`. Les pages Tableau de bord, Planning et Replanification lisent `/schedules/current` et partagent le rendu du Gantt. Les ordres et leurs retards sont recalculés à partir des opérations du planning actif lors de la consultation. Les pannes peuvent faire avancer l’heure de production et modifier les disponibilités. Elles ne réécrivent pas les opérations acceptées.
+
+### Décisions
+
+- `Workflow.decide` verrouille l’usine et vérifie le parent, l’état de l’usine et les contraintes avant de changer le planning actif. L’ancien planning reste accepté dans le journal et apparaît comme « Ancien planning actif » le jour de sa création.
+- Une panne crée des propositions séparées. La page retient la plus avantageuse selon le retard total, les ordres en retard, la fin de production, puis les changements. En cas d’égalité elle conserve le choix enregistré. Un seul couple de boutons permet de décider.
+- Rejeter garde le planning actif et demande une autre solution. Les anciennes propositions ne sont plus acceptables. La méthode et les autres résultats sont regroupés dans « Détails techniques ». Les réglages de calcul sont dans Paramètres → Mode expert → Planification.
+- Le mode par défaut de `config/validation.toml` est `proposition`. Le service contrôle de nouveau ce réglage au moment de toute acceptation automatique. L’autre écriture de `applied_id` est l’annulation explicite de la dernière application automatique. Elle restaure le planning déjà accepté et inscrit une annulation dans le journal.
+
+### Ancien texte → nouveau texte
+
+| Ancien texte | Nouveau texte |
+|---|---|
+| Planning appliqué actuellement, Plan A · référence appliquée | Planning actif |
+| Plan B · version examinée, Planning proposé | Nouveau planning proposé |
+| Cette action remplace le planning de référence. | Cette action remplace le planning actif. |
+| Recommandation · CP-SAT. Seule proposition réalisable après vérification des contraintes. | Nouveau planning proposé |
+| Assisté par l’IA (Double DQN), CP-SAT | Détails techniques, replié |
+| Méthode retenue | Détails techniques |
+| Fin de production (min) | Fin de production avec date et heure |
+| Aucune panne à traiter. Le planning appliqué est à jour. | Aucune panne à traiter. Le planning actif est à jour. |
+| Le moteur de calcul n’a pas répondu. | Impossible de trouver un planning. Vérifiez les machines, les moules et les horaires disponibles. |
+| Simuler ce scénario avec SimPy | Lancer la simulation |
+| Versions des plannings | Plannings |
+| Mesures et simulations | Mesures |
+| Événements et machines | Pannes et événements |
+| État · Marche ou Arrêt | En marche · Oui ou Non |
+| Télécharger le modèle CSV | Télécharger un exemple CSV |
+| Backend inaccessible | Connexion interrompue. Vérifiez votre connexion puis actualisez la page. |
+
+### Historique
+
+Choisir la journée (heure de Paris), la date d’enregistrement ou de production simulée et la machine. La machine filtre les mesures uniquement. La requête SQL trie par date décroissante puis par identifiant avant de paginer par 200. Les alertes ont leur propre pagination. Le tableau comporte onze colonnes, avec une colonne par axe d’accélération. Une valeur de marche absente est indiquée par un tiret.
+
+L’export CSV journalier conserve toutes les pages et le contenu JSON complet. Il expose aussi les champs de mesure et les étiquettes dans des colonnes distinctes, dont `source`, `fault_label` et `fault_id`. Paramètres → Mode expert → Mesures complètes affiche les champs détaillés. La détection et le RL restent inchangés.
+
+### Fichiers et vérification
+
+- `app/services/workflow.py`, `app/services/daily_history.py` et `app/api/routes/production.py` contrôlent les décisions, le tri, les filtres et l’export.
+- `dashboard/pages/` et `dashboard/components/` regroupent les libellés, le Gantt, les décisions et les erreurs de connexion.
+- Lancer `python -m pytest -q`. Les scénarios de `test_daily_history.py`, `test_incident_workflow.py`, `test_initial_planning.py` et `test_dashboard.py` couvrent la panne, le rejet, l’acceptation, l’ancien planning, les colonnes, l’export et les termes interdits.
+- Dans une usine de test, accepter un premier planning puis simuler une panne. Vérifier que les trois pages affichent le même planning actif. Rejeter puis accepter une autre proposition et contrôler les décisions dans Historique.

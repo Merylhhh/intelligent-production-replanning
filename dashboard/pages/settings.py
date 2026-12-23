@@ -105,6 +105,7 @@ def settings():
     page_header("Paramètres", "Choisissez les réglages et les outils à utiliser pour cette session.")
     tools = {
         "Planification": preferences,
+        "Mesures complètes": lambda: history.history_exports(expert=True),
         "Mode de validation": validation_mode,
         "Règles et seuils": monitoring.monitoring,
         "Capteurs, simulation et import JSON": sensors.sensors,

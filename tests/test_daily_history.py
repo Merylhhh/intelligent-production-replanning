@@ -20,10 +20,14 @@ def test_all_runs_and_complete_csv(db):
     db.expire_all()
     day = datetime.fromisoformat(factory.origin).date()
     data = daily(db, day, True, 1)
+    latest = daily(db, day, True, 1, "M1", True)["readings"]
+    assert latest[0]["instant"] >= latest[-1]["instant"] >= daily(db, day, True, 2, "M1", True)["readings"][0]["instant"]
+    assert not daily(db, day, True, 1, "M2", True)["readings"]
     assert len(data["runs"]) == 2 and len(data["readings"]) == 200
     assert len(daily(db, day, True, 2)["readings"]) == 40
     assert not daily(db, day+timedelta(days=1), True, 1)["readings"]
     rows = list(csv.DictReader(io.StringIO(csv_day(db,day,True).decode("utf-8-sig")), delimiter=";"))
+    assert {"source", "fault_label", "fault_id", "analysis", "running"} <= rows[0].keys()
     assert len({r["Identifiant"] for r in rows if r["Section"] == "Mesure"}) == 240
 
 
@@ -47,6 +51,9 @@ def test_retry_twice_then_accept(db):
     batch = TelemetryService(db).simulate(SensorSimulation(machine_id="M2",scenario="STOP",policy_mode="AUTO_STOP"))
     event = flow.repo.event(batch["alerts"][0]["event_id"])
     key = event.analysis["replanning"]["recommended_id"]
+    assert flow.repo.current().id == initial["id"]
+    assert flow.repo.current().plan == initial["plan"]
+    assert flow.repo.version(key).parent_id == initial["id"]
     known = {schedule_key(Plan.model_validate(v.plan)) for v in db.scalars(select(VersionRow))}
     for _ in range(2):
         result = retry(flow, key, "Autre planning")
@@ -60,6 +67,8 @@ def test_retry_twice_then_accept(db):
     flow.decide(key, True, "Choix")
     assert flow.repo.current().id == key
     data = daily(db,datetime.now(PARIS).date(),False,1)
+    assert flow.repo.version(initial["id"]).plan == initial["plan"]
+    assert initial["id"] in {v["id"] for v in data["versions"]}
     assert len(data["decisions"]) == 4
     assert len(data["events"]) == len(data["machines"]) == len(data["alerts"]) == 1
     assert data["orders"]
@@ -124,7 +133,10 @@ def test_reject_and_replan_from_dashboard(db, monkeypatch):
     next(b for b in page.button if b.label == "Rejeter").click().run()
     assert not page.exception
     assert flow.repo.current().id == initial["id"]
-    new_id = page.session_state["retry-focus"]
+    choices = [b.key for b in page.button if b.label == "Accepter le nouveau planning"]
+    assert len(choices) == 1
+    new_id = choices[0].removeprefix("accept-")
+    assert flow.repo.version(new_id).parent_id == initial["id"]
     page.checkbox(key="confirm-"+new_id).check().run()
     page.button(key="accept-"+new_id).click().run()
     assert not page.exception

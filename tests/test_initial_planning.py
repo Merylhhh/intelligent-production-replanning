@@ -60,7 +60,7 @@ def test_initial_then_automatic_replanning_and_replacement(db, monkeypatch):
     page.checkbox(key="initial-confirm-"+first["id"]).check().run()
     button(page,"Accepter ce planning").click().run()
     assert not page.exception and flow.repo.current().id == first["id"]
-    assert any(item.value == "Planning appliqué actuellement" for item in page.subheader)
+    assert any(item.value == "Planning actif" for item in page.subheader)
     assert button(page, "Générer un nouveau planning")
 
     machine = first["plan"]["tasks"][0]["machine_id"]
@@ -76,7 +76,7 @@ def test_initial_then_automatic_replanning_and_replacement(db, monkeypatch):
     assert not page.exception
     new = page.session_state["initial_result"]
     assert len(page.get("plotly_chart")) == 2
-    assert any(item.value == "Cette action remplace le planning de référence." for item in page.warning)
+    assert any(item.value == "Cette action remplace le planning actif." for item in page.warning)
     assert flow.repo.current().id == first["id"]
     assert all(t["machine_id"] != machine or t["start"] < flow.repo.load().now for t in new["plan"]["tasks"])
     page.checkbox(key="initial-confirm-"+new["id"]).check().run()

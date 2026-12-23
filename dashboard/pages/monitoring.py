@@ -201,7 +201,7 @@ def live_panel(ids):
                 workflow_switch("reoptimization")
         elif alert.get("policy", {}).get("status") in {"READY", "REVIEW_REQUIRED", "NO_IMPACT"}:
             with st.expander("Examiner l’alerte de " + machine):
-                alert_policy(alert, "live-"+alert["id"])
+                alert_policy(alert, "live-"+alert["id"], expert=False)
 
 
 def live():

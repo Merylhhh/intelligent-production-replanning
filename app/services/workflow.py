@@ -180,6 +180,8 @@ class Workflow:
         if row.state != "PROPOSED":
             raise ConflictError("Seule une proposition en attente peut etre acceptee ou rejetee")
         if accept:
+            if automatic and (not row.event_id or auto_replanning.mode() != "automatique"):
+                raise ConflictError("Une acceptation manuelle est nécessaire.")
             if row.basis_revision != factory.revision or row.parent_id != root.applied_id:
                 raise ConflictError("Proposition obsolete : recalculer depuis l'etat applique")
             current = self.repo.current()
