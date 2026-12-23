@@ -64,7 +64,7 @@ def history_exports() -> None:
     for col, args in zip(columns, summary):
         with col:
             metric_card(*args)
-    tabs = st.tabs(['Versions des plannings','Décisions','Événements et machines','Exports CSV','Suivi RL'])
+    tabs = st.tabs(['Versions des plannings','Décisions','Événements et machines','Exports CSV'])
     with tabs[0]:
         reports = [e for e in reversed(events) if e["analysis"].get("replanning")]
         if reports:
@@ -107,8 +107,10 @@ def history_exports() -> None:
             empty_state('Aucune décision enregistrée.')
     with tabs[2]:
         st.subheader('Événements industriels')
+        st.caption('Retrouvez les perturbations et leurs effets sur les opérations.')
         st.dataframe(pd.DataFrame(event_rows(events)),width='stretch',hide_index=True)
         st.subheader('Historique des machines')
+        st.caption('Les horaires et les durées sont en minutes de production.')
         rows = api('GET','/machine-history')
         st.dataframe(pd.DataFrame([{'Machine':r['machine_id'],'Événement':r['event_id'],
             'Type':label(r['payload']['type']),'Instant (min)':r['payload']['time'],'Durée (min)':r['payload']['duration']} for r in rows]),width='stretch',hide_index=True)
@@ -119,13 +121,10 @@ def history_exports() -> None:
         else:
             selected = st.selectbox('Version à exporter',exportable,format_func=version_name)
             cols = st.columns(2)
-            for col,kind,title in [(cols[0],'schedule','Télécharger le planning CSV'),(cols[1],'kpis','Télécharger les KPI CSV')]:
+            for col,kind,title in [(cols[0],'schedule','Télécharger le planning CSV'),(cols[1],'kpis','Télécharger les indicateurs CSV')]:
                 with col, panel():
                     st.subheader('Planning' if kind=='schedule' else 'Indicateurs de performance')
                     st.caption('Fichier UTF-8 compatible avec les tableurs.')
                     content = download(f"/exports/{selected['id']}/{kind}")
                     if content is not None:
                         st.download_button(title,content,file_name=f"{kind}-{selected['id'][:8]}.csv",mime='text/csv',width='stretch')
-    with tabs[4]:
-        performance(history)
-    workflow_next('Historique')

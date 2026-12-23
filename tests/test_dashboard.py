@@ -43,7 +43,7 @@ class UIBackend:
         self.calls.append((method,path,kwargs))
         if method=='GET':
             twin = self.factory.model_dump(mode='json')
-            twin.update(applied_plan_stale=bool(self.current),completed_operations=[],running_operations=[],pending_operations=[],
+            twin.update(applied_plan_stale=bool(self.current and self.current.get("stale")),completed_operations=[],running_operations=[],pending_operations=[],
                         applied_version_id=self.current['id'] if self.current else None)
             responses = {'/twin':twin,'/schedules/current':self.current,'/orders':twin['orders'],
                 '/machines':twin['machines'],'/molds':twin['molds'],'/products':twin['products'],
@@ -104,7 +104,7 @@ show_flash()
 
 
 @pytest.mark.parametrize('module,function',[
-    ('overview','overview'),('resources','machines'),('resources','molds'),('resources','orders'),
+    ('resources','catalog'),('monitoring','live'),('overview','overview'),('resources','machines'),('resources','molds'),('resources','orders'),
     ('monitoring','monitoring'),('planning','initial_planning'),('planning','reoptimization'),
     ('planning','validation'),('planning','algorithms'),('history','history_exports'),('settings','settings'),('sensors','sensors')])
 def test_all_pages_render(ui_backend,module,function):
@@ -162,11 +162,12 @@ def test_event_form_preserves_contract(ui_backend):
 
 
 def test_initial_planning_calls_backend(ui_backend):
+    ui_backend.events = []
     page = page_test('planning','initial_planning')
-    next(x for x in page.button if x.label=='Générer une proposition').click().run()
+    next(x for x in page.button if x.label=='Générer le planning').click().run()
     assert not page.exception
     payload = next(c for c in ui_backend.calls if c[:2]==('POST','/schedules/generate'))[2]['json']
-    assert payload['method']=='EDD'
+    assert payload['method']=='CP-SAT' and payload['seconds']==5
     assert payload['weights']['tardiness']==100
 
 
@@ -227,7 +228,7 @@ def test_replanning_button_keeps_event_endpoint(ui_backend):
         dqn=dict(method='CP-SAT', version='dqn-test', scores={'EDD':-19.,'ATC':-16.,'CP-SAT':-12.}),
         ppo=dict(method='ATC', version='ppo-test', probabilities={'EDD':.1,'ATC':.7,'CP-SAT':.2}),
         scores={'EDD':-14.,'ATC':-16.,'CP-SAT':-15.})
-    page = page_test('planning','reoptimization')
+    page = page_test('planning','expert_replanning')
     assert any('RL expérimental' in item.label for item in page.expander)
     assert any(item.label == 'Double DQN' and item.value == 'CP-SAT' for item in page.metric)
     assert any(item.label == 'PPO' and item.value == 'ATC' for item in page.metric)
@@ -357,7 +358,7 @@ def test_sensor_page_selects_generator_when_fallback_activates(ui_backend,monkey
 
 def test_assisted_preview_and_manual_control(ui_backend):
     ui_backend.events[0]['analysis']['revision'] = ui_backend.factory.revision
-    page = page_test('planning','reoptimization')
+    page = page_test('planning','expert_replanning')
     assert any('recommandée · ATC' in x.value for x in page.info)
     page.radio(key='rl-mode').set_value('Manuel').run()
     assert not any('recommandée' in x.value for x in page.info)
@@ -440,3 +441,72 @@ def test_generator_table_uses_fresh_samples_and_preserves_missing_counts(ui_back
     table = page.get('html')[0].proto.body
     assert '<td>60,00</td><td>61,00</td><td>62,00</td><td>63,00</td>' in table
     assert 'Pièces finies</th>' + '<td>—</td>'*4 in table
+
+
+def test_review_skips_resolved_and_superseded_versions(ui_backend):
+    ui_backend.history[-1]["state"] = "SUPERSEDED"
+    page = page_test("planning", "validation")
+    assert not page.exception
+    assert not page.selectbox
+    assert not any(b.label == "Confirmer la décision" for b in page.button)
+    page = page_test("planning", "reoptimization")
+    assert not page.exception
+    assert not any(b.label == "Accepter le nouveau planning" for b in page.button)
+
+
+def test_demo_posts_sensor_stop_without_recalculating(ui_backend):
+    ui_backend.current["stale"] = False
+    ui_backend.events = []
+    page = page_test("planning", "reoptimization")
+    assert not page.exception
+    next(b for b in page.button if b.label == "Simuler une panne").click().run()
+    assert not page.exception
+    calls = [(path, kw["json"]) for method, path, kw in ui_backend.calls if method == "POST"]
+    assert len(calls) == 1
+    path, request = calls[0]
+    assert path == "/telemetry/simulate"
+    assert request["policy_mode"] == "AUTO_STOP" and request["scenario"] == "STOP"
+    minute = request["start_time"] + request["count"] // 2
+    assert not any(b.resource_id == request["machine_id"] and b.start <= minute < b.end
+                   for b in ui_backend.factory.blocks)
+
+
+def test_new_decision_requires_confirmation(ui_backend):
+    page = page_test("planning", "reoptimization")
+    assert not page.exception
+    assert next(b for b in page.button if b.label == "Accepter le nouveau planning").disabled
+    page.checkbox[0].check().run()
+    next(b for b in page.button if b.label == "Accepter le nouveau planning").click().run()
+    assert not page.exception
+    assert any(path.endswith("/accept") for method, path, _ in ui_backend.calls if method == "POST")
+
+
+def test_settings_tools_render(ui_backend):
+    page = page_test("settings", "settings")
+    for name in page.selectbox[0].options:
+        page.selectbox[0].select(name).run()
+        assert not page.exception, name
+    assert not any(method == "POST" for method, _, _ in ui_backend.calls)
+
+
+@pytest.mark.parametrize("failure", [None, {"state": "FAILED"}])
+def test_initial_plan_uses_edd_after_solver_failure(ui_backend, monkeypatch, failure):
+    ui_backend.events = []
+    def solve(method, path, **kwargs):
+        if path == "/schedules/generate" and kwargs["json"]["method"] == "CP-SAT":
+            return failure
+        return ui_backend.api(method, path, **kwargs)
+    monkeypatch.setattr("dashboard.pages.planning.api", solve)
+    page = page_test("planning", "initial_planning")
+    next(b for b in page.button if b.label == "Générer le planning").click().run()
+    assert not page.exception
+    assert page.session_state["initial_result"]["plan"]["method"] == "EDD"
+    assert any(b.label == "Accepter ce planning" for b in page.button)
+
+
+def test_dashboard_opens_only_current_proposals(ui_backend):
+    page = page_test("overview", "overview")
+    assert any(b.label == "Voir le nouveau planning" for b in page.button)
+    ui_backend.history[1]["basis_revision"] -= 1
+    page.run()
+    assert not any(b.label == "Voir le nouveau planning" for b in page.button)

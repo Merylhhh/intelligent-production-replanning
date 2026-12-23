@@ -19,7 +19,7 @@ def style_figure(figure: go.Figure, height: int = 290) -> go.Figure:
     return figure
 
 
-def build_gantt(version: dict, origin: str, now: int = 0, blocks: list[dict] | None = None) -> go.Figure:
+def build_gantt(version: dict, origin: str, now: int = 0, blocks: list[dict] | None = None, moved=()) -> go.Figure:
     tasks = version['plan']['tasks']
     machines = sorted({t['machine_id'] for t in tasks})
     colors = {m:MACHINE_COLORS[i%len(MACHINE_COLORS)] for i,m in enumerate(machines)}
@@ -49,12 +49,13 @@ def build_gantt(version: dict, origin: str, now: int = 0, blocks: list[dict] | N
         name = machine if phase == 'Production' else phase
         color = colors[machine] if phase == 'Production' else COLORS['machine_config'] if phase == 'Configuration' else COLORS['machine_pause']
         status = row['status']
+        highlight = row['operation_id'] in moved
         figure.add_trace(go.Bar(name=name,legendgroup=name,showlegend=name not in seen,orientation='h',
             y=[machine],base=[(base+timedelta(minutes=row['segment_start'])).isoformat()],
             x=[(row['segment_end']-row['segment_start'])*60000],width=.55,
             marker=dict(color=color,opacity=.55 if status == 'COMPLETED' else 1,
                         pattern=dict(shape='/' if phase == 'Configuration' else 'x' if phase == 'Pause' else ''),
-                        line=dict(color=COLORS['text'] if status == 'IN_PROGRESS' else COLORS['card'],width=1.3)),
+                        line=dict(color=COLORS['purple'] if highlight else COLORS['text'] if status == 'IN_PROGRESS' else COLORS['card'], width=3 if highlight else 1.3)),
             text=[escape(row['order_id']) if phase == 'Production' else ''],textposition='inside',
             insidetextfont=dict(color='white',size=11),
             customdata=[[escape(row['operation_id']),escape(row['order_id']),escape(row['mold_id']),
@@ -75,11 +76,11 @@ def build_gantt(version: dict, origin: str, now: int = 0, blocks: list[dict] | N
 
 
 def gantt(version: dict, origin: str, *, now: int = 0, blocks: list[dict] | None = None,
-          key: str | None = None, show_table: bool = True) -> None:
+          key: str | None = None, show_table: bool = True, moved=()) -> None:
     if not version['plan']['tasks']:
         empty_state('Aucune opération à afficher.','Cette version ne contient pas de planning exploitable.')
         return
-    st.plotly_chart(build_gantt(version,origin,now,blocks),width='stretch',key=key,
+    st.plotly_chart(build_gantt(version,origin,now,blocks,moved),width='stretch',key=key,
                     config={'displaylogo':False,'scrollZoom':False})
     st.caption('Couleur : machine · Hachures : configuration / pause · Teinte atténuée : terminée · Contour foncé : en cours')
     if show_table:
@@ -97,7 +98,7 @@ def kpi_cards(kpis: dict, before: dict | None = None) -> None:
         return
     columns = st.columns(4)
     for col,(key,title) in zip(columns,[('weighted_tardiness','Retard pondéré · min'),('late_orders','Ordres en retard'),
-                                      ('makespan','Makespan · min'),('changed_operations','Opérations modifiées')]):
+                                      ('makespan','Fin de production · min'),('changed_operations','Opérations modifiées')]):
         delta = kpis[key]-before[key] if before and key in before and key in kpis else None
         col.metric(title,kpis.get(key,'—'),delta=delta,delta_color='inverse')
     st.caption(f"Livraison à temps : {kpis.get('on_time_delivery',0):.0%}  ·  "

@@ -3,6 +3,9 @@ from html import escape
 from pathlib import Path
 
 import streamlit as st
+from contextvars import ContextVar
+
+EXPERT_TOOL = ContextVar("expert_tool", default=False)
 
 COLORS = {
     "navy": "#1F2937", "text": "#1F2937", "blue": "#6D28D9", "purple": "#6D28D9",
@@ -16,43 +19,17 @@ COLORS = {
 }
 MACHINE_COLORS = [COLORS["purple"], COLORS["teal"], COLORS["violet_alt"], COLORS["teal_alt"]]
 WORKFLOW_PAGES = {}
-WORKFLOW_LABELS = {
-    "orders": "Ordres", "machines": "Machines", "molds": "Moules", "planning": "Planning",
-    "algorithms": "Comparaison", "validation": "Validation", "sensors": "Sources et capteurs",
-    "monitoring": "Surveillance", "reoptimization": "Replanification", "settings": "Paramètres",
-}
-WORKFLOW_PATHS = {
-    "Ordres de production": ("orders", "machines", "molds", "planning"),
-    "Machines": ("orders", "machines", "molds", "planning"),
-    "Moules": ("orders", "machines", "molds", "planning"),
-    "Planning de production": ("planning", "algorithms", "validation"),
-    "Comparaison des algorithmes": ("planning", "algorithms", "validation"),
-    "Validation et KPI": ("planning", "algorithms", "validation"),
-    "Sources et capteurs simulés": ("sensors", "monitoring"),
-    "Sources et capteurs": ("sensors", "monitoring"),
-    "Surveillance et événements": ("sensors", "monitoring"),
-    "Replanification intelligente": ("monitoring", "reoptimization", "validation"),
-}
-CURRENT_STEP = {
-    "Ordres de production": "orders", "Machines": "machines", "Moules": "molds",
-    "Planning de production": "planning", "Comparaison des algorithmes": "algorithms",
-    "Validation et KPI": "validation", "Sources et capteurs simulés": "sensors",
-    "Sources et capteurs": "sensors", "Surveillance et événements": "monitoring",
-    "Replanification intelligente": "reoptimization",
-}
-NEXT_STEPS = {
-    "Tableau de bord": "orders", "Ordres de production": "machines", "Machines": "molds",
-    "Moules": "planning", "Planning de production": "algorithms",
-    "Comparaison des algorithmes": "validation", "Validation et KPI": "sensors",
-    "Sources et capteurs simulés": "monitoring", "Sources et capteurs": "monitoring",
-    "Surveillance et événements": "reoptimization",
-    "Replanification intelligente": "validation", "Historique": "settings",
-}
+WORKFLOW_LABELS = {"resources": "Ordres et ressources", "planning": "Planning",
+                   "monitoring": "Surveillance", "reoptimization": "Replanification"}
+CURRENT_STEP = {title: key for key, title in WORKFLOW_LABELS.items()}
+WORKFLOW_PATHS = {title: tuple(WORKFLOW_LABELS) for title in CURRENT_STEP}
+NEXT_STEPS = {}
+
 LABELS = {
+    "SUPERSEDED": "Remplacée", "MACHINE_RETURN": "Retour en service",
     "AVAILABLE": "Disponible", "DOWN": "En panne", "BUSY": "Occupée",
     "MAINTENANCE": "Maintenance", "UNAVAILABLE": "Indisponible",
     "PENDING": "À planifier", "IN_PROGRESS": "En cours", "COMPLETED": "Terminée",
-    "SUPERSEDED": "Remplacée", "MACHINE_RETURN": "Retour en service",
     "PROPOSED": "À examiner", "ACCEPTED": "Acceptée", "REJECTED": "Rejetée",
     "FAILED": "Échec du calcul", "NEW": "Nouveau", "ANALYZED": "Analysé",
     "RESOLVED": "Traité", "FEASIBLE": "Réalisable", "OPTIMAL": "Optimalité prouvée",
@@ -62,7 +39,7 @@ LABELS = {
     "URGENT_ORDER": "Ordre urgent", "MOLD_UNAVAILABLE": "Moule indisponible",
     "LONG_STOP": "Arrêt prolongé", "DELAY": "Retard prévisionnel",
     "DEADLINE_RISK": "Risque de retard", "DATA_ANOMALY": "Anomalie de données",
-    "EWMA_TEMPERATURE": "Dérive thermique EWMA", "SENSOR_STOP": "Arrêt signalé par une mesure",
+    "EWMA_TEMPERATURE": "Température inhabituelle", "SENSOR_STOP": "Arrêt signalé par une mesure",
     "SENSOR_TEMPERATURE": "Seuil thermique dépassé",
     "SENSOR_VIBRATION": "Vibration excessive",
     "SENSOR_CURRENT_HIGH": "Courant élevé",
@@ -100,6 +77,10 @@ def page_header(title: str, subtitle: str, section: str = "Espace de production"
                 action_label: str | None = None, action_icon: str | None = None,
                 action_key: str | None = None) -> bool:
     left, right = st.columns([7, 2], vertical_alignment="center")
+    if EXPERT_TOOL.get():
+        left.subheader(title)
+        left.caption(subtitle)
+        return bool(action_label and right.button(action_label, key=action_key, icon=action_icon))
     with left:
         with st.container(key="ipr-page-title"):
             st.title(title)

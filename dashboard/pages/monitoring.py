@@ -37,7 +37,7 @@ def event_form(twin: dict) -> None:
             return
         result = api('POST','/events',json=payload)
         st.session_state['event'] = result['id']
-        flash(f"Événement enregistré. {len(result.get('affected_operations',[]))} opération(s) impactée(s). Ouvrez Replanification intelligente.")
+        flash(f"Événement enregistré. {len(result.get('affected_operations',[]))} opération(s) impactée(s). Ouvrez Replanification.")
         st.rerun()
 
 
@@ -106,3 +106,70 @@ def monitoring() -> None:
         else:
             empty_state('Aucun événement enregistré.')
     workflow_next('Surveillance et événements')
+
+
+def active_alerts():
+    alerts = []
+    for alert in api("GET", "/telemetry/alerts"):
+        status = (alert.get("policy") or {}).get("status")
+        review = not alert.get("event_id") and status in {"READY", "REVIEW_REQUIRED", "NO_IMPACT"}
+        if status != "DISMISSED" and alert.get("active", review):
+            alerts.append(alert)
+    return alerts
+
+
+def alert_text(alert):
+    kind = alert.get("type", "")
+    title = label(kind)
+    if not title or title == kind:
+        title = "Anomalie détectée"
+    value = alert.get("value")
+    if isinstance(value, (float, int)) and not isinstance(value, bool):
+        units = {"temperature": "°C", "vibration": "mm/s", "current": "A",
+                 "accel_amplitude": "m/s²", "pieces_per_min": "pièces/min", "cycle_time": "s"}
+        unit = units.get(alert.get("metric"), alert.get("unit", ""))
+        title += f" · {value:.2f} {unit}".replace(".", ",")
+    return f"{alert.get('resource_id', '')} · {title}"
+
+
+@st.fragment(run_every=12)
+def live_alerts():
+    alerts = active_alerts()
+    st.subheader("Alertes actives")
+    st.caption("Anomalies détectées et arrêts à confirmer." if alerts else "Aucune alerte en cours.")
+    for a in reversed(alerts):
+        st.warning(alert_text(a))
+        if not a.get("event_id") and (a.get("policy") or {}).get("requires_confirmation"):
+            with st.expander("Examiner cette alerte"):
+                alert_policy(a, "live-"+a["id"])
+
+
+def live():
+    from dashboard.pages.sensors import _live_machines
+    from dashboard.components.design import workflow_switch
+    page_header("Surveillance", "Suivez les machines en direct ou signalez un arrêt.")
+    _live_machines(simple=True)
+    twin = api("GET", "/twin")
+    if not twin.get("applied_version_id") or twin.get("applied_plan_stale"):
+        st.info("Validez un planning à jour avant de déclarer une panne manuellement.")
+        live_alerts()
+        return
+    with st.form("report-failure"):
+        left, right = st.columns(2)
+        machine = left.selectbox("Machine en panne", [m["id"] for m in twin["machines"]])
+        duration = right.number_input("Durée prévue (min)", min_value=1, value=120)
+        submit = st.form_submit_button("Déclarer une panne", type="primary")
+    if submit:
+        if twin["now"] + duration > twin["horizon"]:
+            st.error("La durée dépasse la période de production.")
+            return
+        event = api("POST", "/events", json=dict(type="MACHINE_DOWN", resource_id=machine,
+                                                time=twin["now"], duration=duration))
+        st.session_state["event"] = event["id"]
+        with st.spinner("Calcul du nouveau planning…"):
+            from dashboard.pages.planning import generate_plan
+            path = f"/events/{event['id']}/replan"
+            generate_plan(path)
+            api("POST", path, json={"method": "CP-SAT", "seconds": 5, "mode": "ASSISTED"})
+        workflow_switch("reoptimization")
+    live_alerts()

@@ -39,6 +39,8 @@ def api(method: str, path: str, *, optional: bool = False, **kwargs):
                 response = client.request(method,"/api"+path,**kwargs)
         if optional and response.status_code == 404:
             return None
+        if response.status_code >= 500 and kwargs.get("json", {}).get("method") == "CP-SAT":
+            return None
         if response.is_error:
             try:
                 detail = response.json().get("detail",response.json())
@@ -47,6 +49,11 @@ def api(method: str, path: str, *, optional: bool = False, **kwargs):
             st.error(f"Erreur API {response.status_code} : {detail}")
             st.stop()
         return response.json()
+    except httpx.TimeoutException:
+        if kwargs.get("json", {}).get("method") == "CP-SAT":
+            return None
+        st.error("Le serveur a mis trop de temps à répondre.")
+        st.stop()
     except httpx.HTTPError:
         st.error("Backend inaccessible. Lancer uvicorn app.main:app --reload et verifier PostgreSQL.")
         st.stop()

@@ -4,9 +4,9 @@
 
 Appliquer la migration `0005` avec `python -m alembic upgrade head`, puis accepter
 un planning initial. Dès que la détection crée un événement de panne, ouvrir
-**Replanification intelligente** pour comparer les propositions à l’ancien planning.
+**Replanification** pour comparer les propositions à l’ancien planning.
 Le calcul démarre côté serveur. Par défaut, l’utilisateur décide de l’application.
-Voir [le parcours de test et les modes de validation](docs/auto_replanning.md).
+Voir [le parcours en sept pages](docs/auto_replanification.md) et [les modes de validation](docs/auto_replanning.md).
 
 ## Recuperer le projet et ses donnees
 
@@ -29,7 +29,7 @@ Les archives privees ne sont pas incluses dans le depot.
 Pour rejouer les capteurs Wokwi des quatre machines selon le planning accepté,
 voir [le guide de simulation pilotée par le planning](docs/PLAN-DRIVEN-WOKWI.md).
 
-Pour vérifier une panne avant de modifier le jumeau, ouvrir **Sources et capteurs simulés**
+Pour vérifier une panne avant de modifier le jumeau, ouvrir **Paramètres → Mode expert → Capteurs, simulation et import JSON**
 → **Alertes et politique** → **Examiner l’arrêt**. Le [guide de décision](docs/SENSOR-PIPELINE.md#examiner-un-arrêt)
 explique comment vérifier la reprise, ajuster la durée et comparer EDD et ATC.
 
@@ -40,8 +40,7 @@ sur le même état et présente une proposition à valider. Deux fenêtres couvr
 incidents par journée, puis CP-SAT prend le relais. FQI et [PPO](docs/PPO.md) restent consultatifs.
 Voir le [guide RL actualisé](output/pdf/guide-rl-replanification.pdf), le [benchmark à quatre incidents](app/rl/multi/benchmark.json)
 et le [rapport historique à deux incidents sur 500 journées](output/pdf/benchmark-ppo-replanification.pdf).
-Dans **Replanification intelligente**, calculer une proposition puis ouvrir
-**RL expérimental**. Voir [les résultats et le guide de reproduction](docs/RL.md).
+Dans **Paramètres → Mode expert**, consulter **Comparaison des méthodes et modèles RL**. Voir [les résultats et le guide de reproduction](docs/RL.md).
 
 Pour connecter un capteur de température simulé en ligne, consulter
 [Wokwi et le connecteur MQTT](docs/WOKWI-MQTT.md).
@@ -81,12 +80,12 @@ L’index Git n’est pas modifié par les scripts d’installation ou de valida
 | Phase | Implementation |
 |---|---|
 | 1. Collecte | Dataset, commandes CSV, mesures horodatées simulées ou importées, Pydantic |
-| 2. Stockage | 14 tables PostgreSQL, migrations Alembic 0001 à 0004, état EWMA persistant, jumeau |
+| 2. Stockage | 14 tables PostgreSQL, migrations Alembic 0001 à 0005, état EWMA persistant, jumeau |
 | 3. Surveillance | Règles industrielles et capteurs, EWMA, preuve des alertes |
 | 4. Evenements | 4 types, impact, politique explicite, confirmation et traçabilité mesure/alerte/événement |
 | 5. Replanification | CP-SAT, EDD, ATC ; passe fige, interruption/reprise et SimPy |
 | 6. Validation | Controle independant, KPI, comparaison A/B, acceptation ou rejet |
-| 7. Application | 12 vues Streamlit, graphiques EWMA, provenance, capacités, Gantt et exports |
+| 7. Application | 7 pages Streamlit, graphiques EWMA, provenance, capacités, Gantt et exports |
 
 Voir [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [docs/API.md](docs/API.md) et [docs/LIVRAISON.md](docs/LIVRAISON.md).
@@ -275,19 +274,14 @@ Copier `wheelhouse` sur le poste cible, puis :
 
 ## Scenario complet apres installation
 
-1. Initialiser l'usine avec le seed.
-2. Dans **Planning initial**, choisir CP-SAT et generer une proposition.
-3. Dans **Validation et KPI**, examiner le Gantt et accepter le planning initial.
-4. Dans **Simulation des evenements**, enregistrer une panne M2 de 120 minutes
-   pendant l'une de ses operations (debut + 1 minute, par exemple).
-5. Consulter les alertes et le jumeau : panne persistee, operations impactees,
-   reference precedente conservee mais signalee obsolete.
-6. Dans **Reoptimisation**, selectionner l'evenement et lancer CP-SAT.
-7. Dans **Validation et KPI**, comparer A/B, modifications, pauses et KPI.
-   Executer la simulation SimPy si souhaite.
-8. Accepter ou rejeter. Un rejet conserve la reference ; l'acceptation revalide
-   independamment les contraintes puis applique le nouveau plan.
-9. Consulter l'historique et exporter les CSV.
+1. Initialiser l’usine puis vérifier **Ordres et ressources**.
+2. Dans **Planning**, cliquer sur **Générer le planning** puis **Accepter ce planning**.
+3. Dans **Replanification**, cliquer sur **Simuler une panne** pour créer un arrêt de démonstration.
+   Une panne détectée sur les capteurs déclenche aussi le calcul. **Surveillance** permet de déclarer une panne à la main.
+4. Dans **Tableau de bord**, ouvrir **Voir le nouveau planning**.
+5. Comparer les propositions disponibles, les opérations déplacées et les quatre indicateurs.
+   **Vérifier par simulation** permet de rejouer le scénario sans appliquer le planning.
+6. Confirmer et accepter le nouveau planning ou rejeter la proposition. Consulter **Historique** pour retrouver la décision.
 
 Vérification automatisée recommandée, sans modifier l’usine principale :
 
@@ -299,11 +293,10 @@ Ce script utilise l’API et PostgreSQL sur la base de test, simule 18 mesures a
 arrêt de M2 et réalise les deux décisions ACCEPT explicitement autorisées par l’option.
 Ses données sont annulées en fin de démonstration. Le rapport est écrit dans outputs/reliability/.
 
-Dans l’interface, la page **Sources et capteurs simulés** permet de générer une
+Dans l’interface, la page **Paramètres → Mode expert → Capteurs, simulation et import JSON** permet de générer une
 séquence normale, une dérive thermique ou un arrêt, puis d’examiner les mesures,
 la courbe EWMA, les alertes et leur justification. Le mode par défaut est **REVIEW**.
-La confirmation d’une alerte crée un événement ; aucune proposition n’est acceptée
-automatiquement. Le guide détaille le mode optionnel **AUTO_STOP** et ses restrictions.
+La confirmation d’une alerte crée un événement. Par défaut, une personne valide le planning. Le guide détaille le mode optionnel **AUTO_STOP** et ses restrictions.
 
 ## Sauvegarde et restauration PostgreSQL
 
