@@ -287,7 +287,7 @@ def sensors() -> None:
             seed = b.number_input('Graine reproductible',min_value=0,max_value=1000000,value=42)
             mode = st.radio('Politique de création des événements',['REVIEW','AUTO_STOP'],
                 format_func=lambda x:'Examiner chaque alerte avant de créer un événement' if x=='REVIEW' else 'Créer les événements d’arrêt impactant le planning uniquement',
-                help='Les dérives thermiques demandent toujours une confirmation. Aucun mode n’accepte automatiquement un planning.')
+                help='Les dérives thermiques demandent toujours une confirmation. La validation du planning dépend de la configuration du serveur.')
             with st.expander('Référence EWMA et durées estimées'):
                 st.caption('Référence fictive, non calibrée sur une usine. Les paramètres sont conservés par machine/source pour ne pas réinitialiser l’historique silencieusement.')
                 if existing:
@@ -309,7 +309,7 @@ def sensors() -> None:
                                'limit_sigma':limit_sigma,'warmup':warmup,'consecutive':consecutive,
                                'temperature_limit':temperature_limit,'stop_minutes':stop_minutes,'precaution_minutes':precaution_minutes})
             result = api('POST','/telemetry/simulate',json=payload)
-            flash(f"{result['created']} mesures stockées, {len(result['alerts'])} alerte(s). Aucun planning appliqué automatiquement.")
+            flash(f"{result['created']} mesures stockées, {len(result['alerts'])} alerte(s). " + ("Planning appliqué automatiquement." if result.get("applied_plan_changed") else "Planning inchangé."))
             st.rerun()
     with measures:
         if not readings:

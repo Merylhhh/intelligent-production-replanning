@@ -11,6 +11,7 @@ from app.monitoring.policy import assess,proposed_event
 from app.services.sensor_simulation import generate_readings
 from app.services.stop_review import StopWindow, review_policy, compare_impact
 from app.services.workflow import Workflow,ConflictError
+from app.services import auto_replanning
 
 
 def alert_dict(row: AlertRow) -> dict:
@@ -23,32 +24,44 @@ class TelemetryService:
         self.session = session
         self.flow = Workflow(session)
 
-    def _policy(self, payload: dict, config: MonitorConfig, *, allow_sensor_stop_chain: bool = False) -> dict:
+    def _policy(self, payload: dict, config: MonitorConfig) -> dict:
         factory,current = self.flow.repo.load(),self.flow.repo.current()
         stale=bool(current and current.basis_revision!=factory.revision)
         sensor_chain=payload['source'] in {'WOKWI','GENERATOR'}
         # Direct Wokwi readings are observational and remain ingestible while the
         # applied plan is stale. Confirmed sensor events still enter the workflow;
         # this flag only permits that event to be appended to a stale reference.
-        sensor_stop_chain=allow_sensor_stop_chain and sensor_chain
+        sensor_stop_chain = sensor_chain or self._pending_sensor_event(stale)
         estimate = None
         if payload['type'] == 'SENSOR_STOP':
+            auto_replanning.release_returned_blocks(self.flow, factory, payload["resource_id"], payload["time"])
             start = payload['time']
             window = StopWindow(start, start, None, self._history(payload))
             estimate = window.resolve(config.stop_minutes, factory.horizon, None)
         policy=assess(payload,factory,Plan.model_validate(current.plan) if current else None,config,
-                      reference_stale=stale and not sensor_chain,
+                      reference_stale=stale and not sensor_stop_chain,
                       stop_duration=estimate['duration_minutes'] if estimate else None)
         if estimate and estimate['basis'] == 'HISTORY':
             policy['assumption'] = f"Médiane supérieure de {estimate['history_count']} arrêts confirmés comparables."
             policy['recovery_estimate'] = estimate
-        if sensor_stop_chain and sensor_chain and policy['status'] in {'READY','REVIEW_REQUIRED','NO_IMPACT'}:
+        if sensor_stop_chain and policy['status'] in {'READY','REVIEW_REQUIRED','NO_IMPACT'}:
             policy['sensor_stop_chain']=True
         return policy
+
+    def _pending_sensor_event(self, stale):
+        if not stale:
+            return False
+        from app.models.entities import EventRow
+        return self.session.scalar(select(EventRow.id).where(
+            EventRow.status == "ANALYZED",
+            EventRow.analysis["origin"].as_string() == "SENSOR_POLICY",
+            EventRow.analysis["revision"].as_integer() == self.flow.repo.root().revision,
+        ).limit(1)) is not None
 
     def ingest(self, request: IngestRequest) -> dict:
         self.flow.repo.lock()
         factory = self.flow.repo.load()
+        initial_id = self.flow.repo.root().applied_id
         readings = [with_acceleration_amplitude(reading) for reading in request.readings]
         if request.expected_revision is not None and factory.revision != request.expected_revision:
             raise ConflictError('Etat de production modifie : mesure du replay refusee')
@@ -103,9 +116,11 @@ class TelemetryService:
                 self.session.add(state)
             else:
                 state.last_reading_id,state.last_timestamp,state.state = reading.id,reading.timestamp,result.state
-            for observation in result.alerts:
-                policy = self._policy(observation,request.config,
-                                      allow_sensor_stop_chain=request.policy_mode=='AUTO_STOP')
+            direct = reading.source in {"WOKWI", "GENERATOR"}
+            incident_id = (previous_state or {}).get("incident_id")
+            # Multiple thresholds during one uninterrupted episode describe one failure.
+            for observation in sorted(result.alerts, key=lambda item: item["type"] != "SENSOR_STOP"):
+                policy = self._policy(observation, request.config)
                 alert = AlertRow(reading_id=reading.id,dedup_key=f'{reading.id}:{observation["type"]}',
                                  payload={**observation,'monitor_config':config},policy=policy)
                 self.session.add(alert)
@@ -120,12 +135,24 @@ class TelemetryService:
                     detector_state.state={**updated_state,'wokwi_faults':faults}
                 eligible_sensor_event = reading.source in {'WOKWI','GENERATOR'} and policy['status'] in {'READY','REVIEW_REQUIRED','NO_IMPACT'}
                 if (request.policy_mode=='AUTO_STOP' and policy['automatic_allowed']) or eligible_sensor_event:
-                    self._create_event(alert,policy,automatic=True)
+                    if incident_id and direct:
+                        alert.event_id = incident_id
+                        alert.policy = {**policy, "status": "EVENT_CREATED", "event_id": incident_id}
+                    else:
+                        incident_id = self._create_event(alert, policy, automatic=True)["id"]
                 alerts.append(alert)
+            if incident_id:
+                faults = state.state.get("wokwi_faults", {})
+                recovered = (not any(ep.get("active") for ep in faults.values()) if direct else
+                             reading.running is True and (previous_state or {}).get("stopped"))
+                if recovered:
+                    auto_replanning.offer_return(self.flow, incident_id, reading.time)
+                    incident_id = None
+                state.state = {**state.state, "incident_id": incident_id}
             created += 1
             self.session.flush()
         return dict(created=created,duplicates=duplicates,alerts=[alert_dict(a) for a in alerts],
-                    policy_mode=request.policy_mode,applied_plan_changed=False)
+                    policy_mode=request.policy_mode,applied_plan_changed=self.flow.repo.root().applied_id != initial_id)
 
     def _evaluate_wokwi(self, reading, config, previous, ewma_result):
         """Trois confirmations par métrique ; l'alerte reste ouverte jusqu'au retour confirmé."""
@@ -249,9 +276,17 @@ class TelemetryService:
         return self.ingest(IngestRequest(readings=readings,config=request.config,policy_mode=request.policy_mode))
 
     def _create_event(self, alert: AlertRow, policy: dict, *, automatic: bool = False) -> dict:
+        factory = self.flow.repo.load()
+        returned = auto_replanning.release_returned_blocks(
+            self.flow, factory, policy["resource_id"], policy["time"])
+        if returned:
+            self.flow.repo.save(factory)
         result = self.flow.receive_event(proposed_event(policy),
-                                         allow_sensor_stop_chain=automatic and policy.get('sensor_stop_chain',False))
+                                         allow_sensor_stop_chain=policy.get('sensor_stop_chain',False))
         event = self.flow.repo.event(result['id'])
+        for prior in returned:
+            offer = {**prior.analysis["return_offer"], "event_id": event.id, "superseded": True}
+            prior.analysis = {**prior.analysis, "return_offer": offer}
         event.analysis = {**event.analysis,'origin':'SENSOR_POLICY','alert_id':alert.id,
                           'reading_id':alert.reading_id,'source':alert.payload['source'],'automatic':automatic,
                           'policy_reason':policy['reason'],'assumption':policy['assumption'],
@@ -263,6 +298,14 @@ class TelemetryService:
         alert.policy = {**policy,'status':'EVENT_CREATED','event_id':result['id'],
                         'requires_replanning':result['replanning_required']}
         self.session.flush()
+        auto_replanning.trigger(self.flow, event.id)
+        if not automatic and alert.payload["type"] == "SENSOR_STOP":
+            stream = self.session.get(DetectorStateRow, alert.payload["resource_id"]+":"+alert.payload["source"])
+            if stream and stream.state.get("stopped"):
+                stream.state = {**stream.state, "incident_id": event.id}
+            elif stream:
+                restart = policy.get("stop_review", {}).get("first_restart")
+                auto_replanning.offer_return(self.flow, event.id, restart or self.flow.repo.load().now)
         return result
 
     def _alert(self, alert_id: str) -> AlertRow:
@@ -301,9 +344,14 @@ class TelemetryService:
     def _stop_policy(self, row: AlertRow, duration_minutes: int | None):
         factory, current = self.flow.repo.load(), self.flow.repo.current()
         plan = Plan.model_validate(current.plan) if current else None
+        auto_replanning.release_returned_blocks(self.flow, factory, row.payload["resource_id"], row.payload["time"])
+        stale = bool(current and current.basis_revision != factory.revision)
+        chain = self._pending_sensor_event(stale)
         policy = review_policy(row.id, row.payload, self._stop_window(row.payload), factory, plan,
                                current.id if current else None,
-                               bool(current and current.basis_revision != factory.revision), duration_minutes)
+                               stale and not chain, duration_minutes)
+        if chain:
+            policy["sensor_stop_chain"] = True
         return factory, plan, policy
 
     def review_stop(self, alert_id: str, duration_minutes: int | None = None) -> dict:
@@ -381,7 +429,7 @@ class TelemetryService:
                     'ATTENTION' if any(v.get('active') for v in active_faults.get(machine_id,{}).values()) else 'NORMAL',
                 latest=row.payload if row else None))
         return dict(hardware_connected=False,wokwi_connected=listener.connected,
-            wokwi_error=listener.last_error,wokwi_machines=machines,automatic_plan_application=False,
+            wokwi_error=listener.last_error,wokwi_machines=machines,automatic_plan_application=auto_replanning.mode() == "automatique",
             wokwi_stale_after_seconds=stale_after,
             wokwi_confirmation_samples=wokwi_config['thresholds']['confirm_samples'],
             wokwi_clear_samples=wokwi_config['thresholds']['clear_samples'],

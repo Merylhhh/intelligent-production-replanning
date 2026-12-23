@@ -81,7 +81,7 @@ class VersionRow(Base):
     data_snapshot: Mapped[dict] = mapped_column(JSONB)
     kpis: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
-    __table_args__ = (CheckConstraint("state IN ('PROPOSED','ACCEPTED','REJECTED','FAILED')",name="ck_version_state"),)
+    __table_args__ = (CheckConstraint("state IN ('PROPOSED','ACCEPTED','REJECTED','FAILED','SUPERSEDED')",name="ck_version_state"),)
 
 
 class MachineHistoryRow(Base):
@@ -99,7 +99,7 @@ class ValidationRow(Base):
     decision: Mapped[str] = mapped_column(String(20))
     comment: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
-    __table_args__ = (CheckConstraint("decision IN ('ACCEPT','REJECT')",name="ck_decision"),)
+    __table_args__ = (CheckConstraint("decision IN ('ACCEPT','REJECT','UNDO')",name="ck_decision"),)
 
 
 class AlertRow(Base):

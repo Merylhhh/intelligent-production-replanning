@@ -6,6 +6,7 @@ from app.repositories.factory_repository import FactoryRepository
 from app.schemas.domain import Factory, Plan, EventInput, SolveRequest, ProductionOutcome
 from app.services.data_service import synthetic_factory, import_orders_csv
 from app.services.event_service import apply_event
+from app.services import auto_replanning
 from app.services.scheduling_service import generate
 from app.monitoring.rules import detect, Thresholds
 from app.validation.plans import validate_plan
@@ -92,6 +93,8 @@ class Workflow:
     def recommendation(self, event_id: str) -> dict:
         self.repo.lock()
         event, factory = self.repo.event(event_id), self.repo.load()
+        if event.type == "MACHINE_RETURN":
+            return dict(method=None, reason="Retour de machine hors périmètre du modèle.")
         if event.status != 'ANALYZED' or event.analysis.get('revision') != factory.revision:
             raise ConflictError('Événement résolu ou obsolète.')
         current = self.repo.current()
@@ -109,6 +112,15 @@ class Workflow:
             raise ConflictError("Evenement deja resolu ou depasse par une nouvelle revision")
         current = self.repo.current()
         previous = Plan.model_validate(current.plan) if current else None
+        if event and event.analysis.get("replanning"):
+            # Legacy clients may request the already generated pair again.
+            batch = event.analysis["replanning"]
+            stored = [self.repo.version(key) for key in batch["proposals"]]
+            open_rows = [r for r in stored if r.state == "PROPOSED"]
+            if not open_rows:
+                raise ConflictError("Calcul terminé. Aucune proposition ouverte pour cet incident.")
+            preferred = "ASSISTED" if request.mode == "ASSISTED" else "REFERENCE"
+            return version_dict(next((r for r in open_rows if r.configuration["role"] == preferred), open_rows[0]))
         configuration = request.model_dump(mode='json')
         assisted = request.mode == 'ASSISTED'
         if assisted and not event:
@@ -147,7 +159,7 @@ class Workflow:
         self.session.flush()
         return version_dict(row)
 
-    def decide(self, version_id: str, accept: bool, comment: str) -> dict:
+    def decide(self, version_id: str, accept: bool, comment: str, *, automatic=False) -> dict:
         self.repo.lock()
         row = self.repo.version(version_id)
         root, factory = self.repo.root(), self.repo.load()
@@ -162,10 +174,15 @@ class Workflow:
                 raise ConflictError("Validation independante echouee : " + "; ".join(errors))
             root.applied_id = row.id
             row.state = "ACCEPTED"
+            auto_replanning.supersede(self.session, row.id, except_id=row.id)
+            resolved = []
             # Resolve all events represented by this accepted data revision.
             for event in self.session.scalars(select(EventRow).where(EventRow.status == "ANALYZED")):
                 if event.analysis.get("revision",factory.revision+1) <= factory.revision:
                     event.status = "RESOLVED"
+                    resolved.append(event.id)
+            if automatic:
+                row.configuration = {**row.configuration, "automatic_accept": True, "resolved_events": resolved}
             self._alerts(factory,Plan.model_validate(row.plan),row.event_id)
         else:
             row.state = "REJECTED"
@@ -224,6 +241,10 @@ class Workflow:
         for order in data["orders"]:
             key = operation_by_order[order["id"]]
             order["status"] = "COMPLETED" if key in complete else "IN_PROGRESS" if key in running else "PENDING"
+        data["return_offers"] = list(self.session.scalars(select(EventRow.id).where(
+            EventRow.analysis["return_offer"]["detected_at"].as_string().is_not(None),
+            EventRow.analysis["return_offer"]["event_id"].as_string().is_(None)
+        ).order_by(EventRow.created_at)))
         data.update(applied_version_id=current.id if current else None,
                     applied_plan_stale=bool(current and current.basis_revision != factory.revision),
                     completed_operations=sorted(complete),

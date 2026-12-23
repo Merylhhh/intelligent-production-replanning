@@ -74,7 +74,7 @@ def alert_policy(alert: dict, key: str) -> None:
         if review:
             st.caption(f"Arrêt confirmé de la minute {review['start']} à {review['end']} "
                        f"({review['duration_minutes']} min). {policy['assumption']}")
-        st.caption('Consultez Replanification intelligente. Le nouveau planning attend toujours votre acceptation.')
+        st.caption('Consultez Replanification intelligente. Le statut de la proposition y est indiqué.')
         return
     permitted = policy.get('status') in {'READY','REVIEW_REQUIRED','NO_IMPACT'}
     request = {}
@@ -89,7 +89,7 @@ def alert_policy(alert: dict, key: str) -> None:
     if st.button('Créer l’événement depuis cette alerte',key=key+'-event',disabled=not permitted or not confirmation):
         result = api('POST',f"/telemetry/alerts/{alert['id']}/event", **request)
         st.session_state['event'] = result['event_id']
-        flash('Événement enregistré et jumeau actualisé. Calculez puis examinez une nouvelle proposition.')
+        flash('Événement enregistré et jumeau actualisé. Consultez la proposition dans Replanification intelligente.')
         st.rerun()
 
 

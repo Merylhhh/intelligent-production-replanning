@@ -117,7 +117,8 @@ class WokwiListener:
             return
         cfg = load_wokwi_config()["mqtt"]
         import paho.mqtt.client as mqtt
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=cfg["client_id"])
+        # Concurrent subscribers on the public broker must not evict one another.
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{cfg['client_id']}-{uuid4().hex[:10]}")
         client.reconnect_delay_set(min_delay=cfg["reconnect_min_seconds"],
                                    max_delay=cfg["reconnect_max_seconds"])
         client.on_connect = self._on_connect
@@ -165,7 +166,7 @@ class WokwiListener:
 
     def _on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties) -> None:
         self.connected = False
-        if reason_code:
+        if reason_code != 0:
             self.last_error = f"Déconnecté ({reason_code})"
             logger.warning("[WOKWI] Déconnexion du broker (%s) ; reconnexion automatique active", reason_code)
 

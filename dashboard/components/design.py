@@ -52,6 +52,7 @@ LABELS = {
     "AVAILABLE": "Disponible", "DOWN": "En panne", "BUSY": "Occupée",
     "MAINTENANCE": "Maintenance", "UNAVAILABLE": "Indisponible",
     "PENDING": "À planifier", "IN_PROGRESS": "En cours", "COMPLETED": "Terminée",
+    "SUPERSEDED": "Remplacée", "MACHINE_RETURN": "Retour en service",
     "PROPOSED": "À examiner", "ACCEPTED": "Acceptée", "REJECTED": "Rejetée",
     "FAILED": "Échec du calcul", "NEW": "Nouveau", "ANALYZED": "Analysé",
     "RESOLVED": "Traité", "FEASIBLE": "Réalisable", "OPTIMAL": "Optimalité prouvée",

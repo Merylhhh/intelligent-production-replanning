@@ -122,6 +122,18 @@ def version(version_id: str,db: DB):
     return version_dict(Workflow(db).repo.version(version_id))
 
 
+@router.post("/schedules/{version_id}/undo")
+def undo_automatic(version_id: str, db: DB):
+    from app.services.auto_replanning import undo
+    return undo(Workflow(db), version_id)
+
+
+@router.post("/events/{event_id}/return")
+def machine_return(event_id: str, db: DB):
+    from app.services.auto_replanning import request_return
+    return request_return(Workflow(db), event_id)
+
+
 @router.post("/schedules/{version_id}/accept")
 def accept(version_id: str,decision: Decision,db: DB):
     return Workflow(db).decide(version_id,True,decision.comment)

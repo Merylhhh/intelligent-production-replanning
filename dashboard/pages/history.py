@@ -66,9 +66,30 @@ def history_exports() -> None:
             metric_card(*args)
     tabs = st.tabs(['Versions des plannings','Décisions','Événements et machines','Exports CSV','Suivi RL'])
     with tabs[0]:
+        reports = [e for e in reversed(events) if e["analysis"].get("replanning")]
+        if reports:
+            with st.expander("Journal des pannes et des retours"):
+                incident = st.selectbox("Incident", reports, format_func=lambda e:
+                    f"{e['created_at'][:19]} · {e['payload']['resource_id']} · {label(e['payload']['type'])} · {e['id'][:8]}")
+                report = incident["analysis"]["replanning"]
+                st.write(report["justification"])
+                if report.get("fallback"):
+                    st.caption(report["fallback"])
+                rows = [dict(Planning="Avant", **report["before"])]
+                for version in history:
+                    if version["id"] in report["proposals"]:
+                        rows.append(dict(Planning=version_name(version),
+                                         Recommandée=version["id"] == report["recommended_id"], **version["kpis"]))
+                st.dataframe(pd.DataFrame(rows).reindex(columns=["Planning","Recommandée","total_delay",
+                             "late_orders","makespan","changed_operations"]).rename(columns={
+                             "total_delay":"Retard (min)", "late_orders":"Ordres en retard",
+                             "makespan":"Fin (min)", "changed_operations":"Modifications"}), hide_index=True)
+                for d in decisions:
+                    if d["version_id"] in report["proposals"]:
+                        st.caption(f"{d['created_at']} · {d['version_id'][:8]} · {d['decision']} · {d['comment']}")
         a,b = st.columns([3,1])
         search = a.text_input('Rechercher une version',placeholder='Identifiant ou méthode')
-        state = b.selectbox('État',['Tous','PROPOSED','ACCEPTED','REJECTED','FAILED'],format_func=lambda x:'Tous' if x=='Tous' else label(x))
+        state = b.selectbox('État',['Tous','PROPOSED','ACCEPTED','REJECTED','FAILED','SUPERSEDED'],format_func=lambda x:'Tous' if x=='Tous' else label(x))
         rows = [{'Version':v['id'],'Méthode':v['plan']['method'],'État':label(v['state']),
                  'Calcul':label(v['plan']['status']),'Révision':v['basis_revision'],'Créée le':v['created_at'],
                  'Temps de calcul (s)':v['plan'].get('computation_seconds',0)} for v in reversed(history) if state=='Tous' or v['state']==state]
@@ -80,7 +101,7 @@ def history_exports() -> None:
         st.caption('Acceptée indique une décision historique. La référence actuelle est la version affichée dans le tableau de bord.')
     with tabs[1]:
         if decisions:
-            st.dataframe(pd.DataFrame([{'Version':d['version_id'],'Décision':'Acceptation' if d['decision']=='ACCEPT' else 'Rejet',
+            st.dataframe(pd.DataFrame([{'Version':d['version_id'],'Décision':{'ACCEPT':'Acceptation','REJECT':'Rejet','UNDO':'Annulation'}[d['decision']],
                 'Commentaire':d['comment'],'Date':d['created_at']} for d in reversed(decisions)]),width='stretch',hide_index=True)
         else:
             empty_state('Aucune décision enregistrée.')

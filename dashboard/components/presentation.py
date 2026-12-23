@@ -26,7 +26,7 @@ def event_rows(events: list[dict]) -> list[dict]:
     return [dict(Événement=label(e['payload']['type']),Ressource=e['payload'].get('resource_id') or 'Ordre client',
                  Instant=e['payload']['time'],Durée=e['payload'].get('duration',0),
                  Statut=label(e['status']),Identifiant=e['id'],
-                 Origine='Détection de mesures' if e.get('analysis',{}).get('origin')=='SENSOR_POLICY' else 'Déclaration manuelle',
+                 Origine={'SENSOR_POLICY':'Détection de mesures','SENSOR_RETURN':'Retour confirmé'}.get(e.get('analysis',{}).get('origin'),'Déclaration manuelle'),
                  Source=e.get('analysis',{}).get('source','Saisie utilisateur')) for e in reversed(events)]
 
 

@@ -138,7 +138,13 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
             else:
                 st.caption('Aucune différence d’affectation ou d’horaire entre ces versions.')
     rl = selected.get('configuration', {}).get('rl')
-    if rl:
+    if selected.get("configuration", {}).get("role"):
+        cfg = selected["configuration"]
+        st.info(("Recommandée · " if cfg["recommended"] else "Autre solution · ") + cfg["method"])
+        st.caption(cfg["justification"])
+        if cfg.get("fallback"):
+            st.warning(cfg["fallback"])
+    elif rl:
         comparison = rl.get('comparison')
         if comparison:
             st.subheader('Comparaison automatique sur la même référence')
@@ -198,7 +204,9 @@ def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -
         st.subheader('Décision du planificateur')
         st.caption('Une acceptation revalide les contraintes côté serveur. Un rejet ne remplace jamais la référence.')
         comment = st.text_area('Commentaire de décision',key=key+'-comment',height=80,max_chars=2000)
-        proposed = selected['state']=='PROPOSED'
+        proposed = (selected['state']=='PROPOSED' and selected['plan']['status'] in ('OPTIMAL', 'FEASIBLE')
+                    and selected['basis_revision'] == twin['revision']
+                    and selected.get('parent_id') == (current['id'] if current else None))
         decision = st.radio('Décision', ['Accepter et appliquer', 'Rejeter la proposition'], horizontal=True,
                             key=key+'-decision', disabled=not proposed)
         confirmed = st.checkbox(f"Je confirme : {decision.lower()} cette version", key=key+'-decision-confirm', disabled=not proposed)
@@ -253,14 +261,105 @@ def validation() -> None:
         workflow_next('Validation et KPI')
 
 
+@st.fragment(run_every=4)
+def watch_replanning(revision, applied_id, offers):
+    twin = api("GET", "/twin")
+    if (revision, applied_id) != (twin["revision"], twin.get("applied_version_id")):
+        st.rerun()
+    if twin.get("return_offers", []) != offers:
+        st.rerun()
+
+
+def incident_review(event, versions, current, twin):
+    report = event["analysis"]["replanning"]
+    payload = event["payload"]
+    st.subheader(f"{label(payload['type'])} · {payload['resource_id']}")
+    st.caption(f"Minute {payload['time']} · Opérations touchées · " + (", ".join(report["affected"]) or "Aucune"))
+    if report["fallback"]:
+        st.warning(report["fallback"])
+    if report.get("dqn_method"):
+        st.caption(f"Double DQN · choix {report['dqn_method']} · modèle {report['model_version']}")
+    st.caption("Calculs · " + " / ".join(f"{k} · {label(v)}" for k, v in report["attempts"].items()))
+    choices = [versions[k] for k in report["proposals"] if k in versions]
+    if not choices:
+        st.error(report["justification"])
+        return
+    names = {"ASSISTED": "Mode assisté", "REFERENCE": "Référence", "FALLBACK": "Secours"}
+    def title(v):
+        cfg = v["configuration"]
+        star = " · Recommandée" if cfg["recommended"] else ""
+        return f"{names[cfg['role']]} · {v['plan']['method']} · {label(v['state'])}{star}"
+
+    def metrics(name, k):
+        return {"Planning": name, "Retard total (min)": k["total_delay"],
+                "Ordres en retard": k["late_orders"], "Fin (min)": k["makespan"],
+                "Changements": k["changed_operations"]}
+
+    st.info(f"Recommandation · {report['recommended_method']}. {report['justification']}")
+    st.dataframe([metrics("Avant la panne", report["before"])] +
+                 [metrics(title(v), v["kpis"]) for v in choices], hide_index=True, width="stretch")
+    if len(choices) == 2 and choices[0]["plan"]["method"] == choices[1]["plan"]["method"]:
+        st.caption("Le mode assisté a retenu CP-SAT. Le calcul de référence est réutilisé.")
+    choices.sort(key=lambda v: v["state"] not in ("PROPOSED", "ACCEPTED"))
+    selected = st.radio("Planning à examiner", choices, format_func=title,
+                        key="incident-choice-"+event["id"])
+    parent = versions[report["parent_id"]]
+    for col, plan, heading in zip(st.columns(2), (parent, selected), ("Ancien planning", "Nouveau planning")):
+        with col, panel():
+            st.subheader(heading)
+            gantt(plan, twin["origin"], now=twin["now"], blocks=twin.get("blocks"),
+                  key="incident-"+plan["id"], show_table=False)
+    changes = api("GET", "/schedules/compare", params={"before_id": parent["id"], "after_id": selected["id"]})
+    if changes["changes"]:
+        with st.expander("Opérations modifiées"):
+            st.dataframe(change_rows(changes["changes"]), hide_index=True, width="stretch")
+    cfg = selected["configuration"]
+    if (current and current["id"] == selected["id"] and cfg.get("automatic_accept")
+            and not cfg.get("outcome") and not current.get("stale")):
+        if st.button("Annuler", key="undo-"+selected["id"]):
+            api("POST", f"/schedules/{selected['id']}/undo")
+            flash("Application annulée. La panne reste enregistrée.")
+            st.rerun()
+    if selected["state"] != "PROPOSED":
+        return
+    if (not current or current["id"] != parent["id"] or selected["basis_revision"] != twin["revision"]
+            or selected["plan"]["status"] not in ("FEASIBLE", "OPTIMAL")):
+        st.warning("Cette proposition ne peut plus être appliquée.")
+        return
+    for col, action, text in zip(st.columns(2), ("accept", "reject"), ("Accepter ce planning", "Rejeter cette proposition")):
+        if col.button(text, key=action+selected["id"], type="primary" if action == "accept" else "secondary"):
+            api("POST", f"/schedules/{selected['id']}/{action}", json={"comment": text})
+            flash("Planning appliqué." if action == "accept" else "Proposition rejetée.")
+            st.rerun()
+
+
 def reoptimization() -> None:
     twin = api('GET', '/twin')
     current = api('GET', '/schedules/current', optional=True)
     history = api('GET', '/schedules/history')
-    pending = [event for event in api('GET', '/events') if event['status'] == 'ANALYZED']
+    events = api("GET", "/events")
+    pending = [e for e in events if e["status"] == "ANALYZED" and "replanning" not in e["analysis"]
+               and e["analysis"].get("revision", twin["revision"]) == twin["revision"]]
+    automatic = sorted((e for e in events if e["analysis"].get("replanning")),
+                       key=lambda e: e["analysis"]["revision"], reverse=True)
+    offers = twin.get("return_offers", [])
+    watch_replanning(twin["revision"], twin.get("applied_version_id"), offers)
     calculate = page_header('Replanification intelligente', 'Analysez la perturbation et comparez les sc\u00e9narios avant d\u00e9cision.',
                             action_label='Calculer le nouveau planning' if pending else None,
                             action_icon=':material/autorenew:', action_key='header-replan')
+    for e in events:
+        if e["id"] in offers:
+            machine = e["payload"]["resource_id"]
+            st.info(f"{machine} est revenue en service. Le planning actuel reste en place.")
+            if st.button(f"Recalculer avec {machine}", key="return-"+e["id"]):
+                api("POST", f"/events/{e['id']}/return")
+                st.rerun()
+    if automatic:
+        incident = st.selectbox("Panne ou reprise", automatic, key="auto-"+automatic[0]["id"],
+            format_func=lambda e: f"{e['payload']['resource_id']} · {label(e['payload']['type'])} · {e['created_at'][:19]} · {e['id'][:8]}")
+        incident_review(incident, {v["id"]: v for v in history}, current, twin)
+        if not pending:
+            return
     if not pending:
         empty_state('Aucun \u00c9v\u00e9nement en attente.', 'D\u00e9clarez ou examinez une perturbation avant de replanifier.')
         workflow_link('monitoring', 'Ouvrir la surveillance', icon=':material/monitor_heart:')

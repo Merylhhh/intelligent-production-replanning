@@ -1,5 +1,13 @@
 # Intelligent Production Replanning
 
+## Après une panne
+
+Appliquer la migration `0005` avec `python -m alembic upgrade head`, puis accepter
+un planning initial. Dès que la détection crée un événement de panne, ouvrir
+**Replanification intelligente** pour comparer les propositions à l’ancien planning.
+Le calcul démarre côté serveur. Par défaut, l’utilisateur décide de l’application.
+Voir [le parcours de test et les modes de validation](docs/auto_replanning.md).
+
 ## Recuperer le projet et ses donnees
 
 ```powershell
@@ -25,7 +33,7 @@ Pour vérifier une panne avant de modifier le jumeau, ouvrir **Sources et capteu
 → **Alertes et politique** → **Examiner l’arrêt**. Le [guide de décision](docs/SENSOR-PIPELINE.md#examiner-un-arrêt)
 explique comment vérifier la reprise, ajuster la durée et comparer EDD et ATC.
 
-La [replanification assistée](docs/RL-ASSISTED.md) propose trois modes. En observation (défaut),
+Pour les événements saisis manuellement, la [replanification assistée](docs/RL-ASSISTED.md) propose trois modes. En observation (défaut),
 le planificateur choisit. En manuel, les agents sont désactivés. En assistance, [Double DQN](docs/DQN.md)
 propose EDD, ATC ou CP-SAT. Le serveur compare automatiquement ce choix à CP-SAT
 sur le même état et présente une proposition à valider. Deux fenêtres couvrent jusqu’à quatre
@@ -330,7 +338,7 @@ prive ; chaque membre conserve son propre `.env` et sa base locale.
 
 Les migrations versionnent le schema, pas le serveur PostgreSQL : `upgrade head`
 applique les migrations manquantes (`0001` usine, `0002` pipeline capteurs,
-`0003` source Wokwi, `0004` generateur et verite terrain). Avant une mise a jour,
+`0003` source Wokwi, `0004` generateur et verite terrain, `0005` remplacement et annulation). Avant une mise a jour,
 creer une sauvegarde. Pour inspecter l'etat :
 
 ```powershell

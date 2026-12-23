@@ -26,7 +26,16 @@ def build_gantt(version: dict, origin: str, now: int = 0, blocks: list[dict] | N
     base = pd.Timestamp(origin)
     figure = go.Figure()
     last_end = max((t['end'] for t in tasks),default=0)
-    for block in blocks or []:
+    # One trace per continuous machine stop, even for overlapping incidents.
+    windows = []
+    for stop in sorted((b for b in blocks or [] if b["resource_type"] == "machine"),
+                       key=lambda b: (b["resource_id"], b["start"])):
+        if (windows and windows[-1]["resource_id"] == stop["resource_id"]
+                and stop["start"] <= windows[-1]["end"]):
+            windows[-1]["end"] = max(windows[-1]["end"], stop["end"])
+        else:
+            windows.append(stop.copy())
+    for block in windows:
         if block['resource_type'] == 'machine' and block['resource_id'] in machines and block['start'] < last_end:
             figure.add_trace(go.Bar(name='Indisponibilité',showlegend=False,orientation='h',
                 y=[block['resource_id']],base=[(base+timedelta(minutes=block['start'])).isoformat()],
