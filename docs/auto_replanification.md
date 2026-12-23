@@ -91,3 +91,24 @@ Dans **Replanification**, **Rejeter** appelle `POST /api/schedules/{version_id}/
 Le tableau **Propositions successives** conserve les statuts et les identifiants. Le refus d’une proposition écarte aussi sa copie éventuelle dans l’autre onglet. La référence appliquée reste inchangée jusqu’à confirmation. Si aucune alternative n’est trouvée, la page l’indique sans présenter de résultat invalide. Le rejet simple de l’API reste disponible pour les outils experts.
 
 Vérification ciblée avec `python -m pytest -q tests/test_daily_history.py tests/test_dashboard.py`. Les tests utilisent la base de test et les doubles d’interface. Ils couvrent notamment la pagination, les limites de journée, les rejets successifs, le cas où toutes les opérations sont figées et l’acceptation finale.
+
+## Créer un planning pendant une perturbation
+
+Dans **Planning**, une perturbation en attente affiche un bandeau et le bouton **Aller à Replanification**. La page reste utilisable. S’il existe déjà une référence, son diagramme et ses quatre indicateurs précèdent le bouton **Générer un nouveau planning**. Sans référence, utiliser **Générer le planning**.
+
+1. Vérifier les machines signalées comme indisponibles. En l’absence d’ordres ou de machine disponible sur l’horizon, ouvrir **Ordres et ressources**.
+2. Conserver CP-SAT avec cinq secondes de résolution ou enregistrer une autre méthode, un budget et des poids dans **Réglages avancés**. Le démarrage du processus de calcul s’ajoute au budget. Si CP-SAT ne fournit aucune solution exploitable, EDD prend automatiquement le relais.
+3. Vérifier la méthode utilisée, la faisabilité, le diagramme, le retard total, le nombre d’ordres en retard, la fin de production et le nombre d’opérations. **Régénérer** demande un nouveau calcul sans modifier la référence.
+4. Pour appliquer le planning, lire l’avertissement de remplacement, cocher la confirmation puis cliquer sur **Accepter ce planning**. Cette page exige toujours une décision humaine, même si la validation automatique des pannes est activée. L’acceptation est journalisée dans **Historique → Décisions**. Les propositions de replanification devenues obsolètes sont remplacées.
+
+### Règles de disponibilité
+
+Le service `app/services/workflow.py` détermine les machines indisponibles sous verrou à partir des incidents ouverts. Pour les calculs initiaux, les trois méthodes excluent ces machines des nouvelles affectations sur tout l’horizon, même si la durée estimée de l’arrêt est courte. Les opérations terminées sont conservées. Les opérations déjà commencées restent sur leur machine avec les pauses et reprises prévues par le moteur. Ces règles évitent de déplacer un travail déjà engagé. Le service recontrôle les affectations et la faisabilité avant l’acceptation. Un changement de révision impose un nouveau calcul.
+
+Le moteur de replanification après incident conserve sa gestion habituelle des durées de panne. Une nouvelle panne confirmée après acceptation utilise la référence nouvellement appliquée.
+
+### Vérification
+
+Exécuter `python -m pytest -q tests/test_initial_planning.py tests/test_dashboard.py` avec PostgreSQL de test configuré. Les scénarios couvrent la première acceptation, la génération avec une panne en attente, le remplacement explicite, les trois méthodes sur une machine arrêtée, le repli EDD, les échecs et les ressources manquantes. Le test de parcours vérifie aussi le bandeau du tableau de bord et les propositions automatiques de **Replanification**.
+
+**Reprise anticipée.** Si une machine redémarre avant la fin estimée de son arrêt, la partie future de la pause peut être retirée. Les pauses déjà écoulées, le début, les ressources et la durée de travail restent inchangés. Le validateur contrôle cette distinction pour éviter le rejet injustifié des plannings après reprise.

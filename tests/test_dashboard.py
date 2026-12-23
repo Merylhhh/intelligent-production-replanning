@@ -82,6 +82,7 @@ class UIBackend:
             return {'unfinished':0,'mean_delay':0.,'trace':[{'time':0,'type':'START'}]}
         if path=='/schedules/generate' or path.endswith('/replan'):
             result = deepcopy(self.history[1])
+            result['parent_id'] = self.current['id'] if self.current else None
             result['plan']['method'] = kwargs['json']['method']
             return result
         raise AssertionError((method,path,kwargs))
@@ -168,6 +169,7 @@ def test_event_form_preserves_contract(ui_backend):
 
 def test_initial_planning_calls_backend(ui_backend):
     ui_backend.events = []
+    ui_backend.current = None
     page = page_test('planning','initial_planning')
     next(x for x in page.button if x.label=='Générer le planning').click().run()
     assert not page.exception
@@ -497,6 +499,7 @@ def test_settings_tools_render(ui_backend):
 @pytest.mark.parametrize("failure", [None, {"state": "FAILED"}])
 def test_initial_plan_uses_edd_after_solver_failure(ui_backend, monkeypatch, failure):
     ui_backend.events = []
+    ui_backend.current = None
     def solve(method, path, **kwargs):
         if path == "/schedules/generate" and kwargs["json"]["method"] == "CP-SAT":
             return failure
@@ -565,3 +568,32 @@ def test_history_uses_one_day_for_every_section(ui_backend,monkeypatch):
     assert not page.exception and not page.dataframe
     assert any("Aucune donnée" in i.value for i in page.info)
     assert ui_backend.calls[-1][2]["params"]["day"] == "2001-01-01"
+
+
+def test_no_acceptance_after_both_solvers_fail(ui_backend, monkeypatch):
+    calls = []
+    def solve(method, path, **kwargs):
+        if path == "/schedules/generate":
+            calls.append(kwargs["json"]["method"])
+            return {"state":"FAILED", "plan":{"status":"INFEASIBLE"}}
+        return ui_backend.api(method,path,**kwargs)
+    monkeypatch.setattr("dashboard.pages.planning.api",solve)
+    page = page_test("planning","initial_planning")
+    next(b for b in page.button if b.label == "Générer un nouveau planning").click().run()
+    assert not page.exception and page.error
+    assert calls == ["CP-SAT", "EDD"]
+    assert not any(b.label == "Accepter ce planning" for b in page.button)
+
+
+@pytest.mark.parametrize("empty", ["orders", "machines"])
+def test_planning_guides_to_resources(ui_backend,empty,monkeypatch):
+    ui_backend.current = None
+    def api(method,path,**kwargs):
+        data = ui_backend.api(method,path,**kwargs)
+        if path == "/twin":
+            data[empty] = []
+        return data
+    monkeypatch.setattr("dashboard.pages.planning.api",api)
+    page = page_test("planning","initial_planning")
+    assert not page.exception and page.warning
+    assert any(b.label == "Ordres et ressources" for b in page.button)

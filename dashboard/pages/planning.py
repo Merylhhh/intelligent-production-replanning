@@ -76,7 +76,8 @@ def planning_request():
 def generate_plan(path):
     request = planning_request()
     result = api("POST", path, json=request)
-    if request["method"] == "CP-SAT" and (not result or result["state"] == "FAILED"):
+    if request["method"] == "CP-SAT" and (not result or result["state"] == "FAILED"
+            or result["plan"]["status"] not in ("FEASIBLE", "OPTIMAL")):
         result = api("POST", path, json={**request, "method": "EDD"})
         if result:
             result["used_fallback"] = True
@@ -92,50 +93,99 @@ def indicators(version, twin):
             "Opérations": len(tasks)}
 
 
-def initial_planning() -> None:
-    page_header("Planning", "Générez un planning, vérifiez les délais puis acceptez-le.")
-    twin = api("GET", "/twin")
-    current = api("GET", "/schedules/current", optional=True)
-    selected = st.session_state.get("initial_result")
-    if selected and (selected["basis_revision"] != twin["revision"]
-                     or selected.get("parent_id") != (current["id"] if current else None)):
-        selected = None
-        st.session_state.pop("initial_result", None)
-    if twin.get("applied_plan_stale") and any(e["status"] == "ANALYZED" and e["analysis"].get("revision") == twin["revision"] for e in api("GET", "/events")):
-        st.warning("Une perturbation est en attente. Vérifiez le planning dans Replanification.")
-        workflow_link("reoptimization", "Voir le nouveau planning")
-        return
-    with st.expander('Réglages avancés'):
-        from dashboard.pages.settings import preferences
-        preferences(planning_only=True)
-    def calculate():
-        with st.spinner("Calcul du planning…"):
-            st.session_state["initial_result"] = generate_plan("/schedules/generate")
-        st.rerun()
-    if not selected or selected["state"] == "FAILED":
-        if selected:
-            st.error("Aucun planning réalisable. Vérifiez les quantités et les disponibilités.")
-        if st.button("Générer le planning", type="primary"):
-            calculate()
-        if not current:
-            return
-        st.caption("Planning actuellement appliqué")
-        selected = current
-    if selected.get("used_fallback"):
-        st.warning("Le calcul initial n’a pas abouti. Le planning suit les dates de livraison.")
-    for col, (name, value) in zip(st.columns(4), indicators(selected, twin).items()):
+def planning_result(version, twin, *, applied=False):
+    plan = version["plan"]
+    st.subheader("Planning appliqué actuellement" if applied else "Planning proposé")
+    if applied and twin.get("applied_plan_stale"):
+        st.caption(f"{plan['method']} · À vérifier après la perturbation")
+    else:
+        st.caption(f"{plan['method']} · Réalisable" + (" · Solution optimale" if plan["status"] == "OPTIMAL" else ""))
+    gantt(version, twin["origin"], now=twin["now"], blocks=twin["blocks"],
+          key="applied-gantt" if applied else "initial-gantt", show_table=False)
+    for col, (name, value) in zip(st.columns(4), indicators(version, twin).items()):
         with col:
             metric_card(name, value)
-    gantt(selected, twin["origin"], now=twin["now"], blocks=twin["blocks"], key="initial-gantt", show_table=False)
-    if selected["state"] == "PROPOSED":
-        accept, retry = st.columns(2)
-        if accept.button("Accepter ce planning", type="primary", key="accept-"+selected["id"]):
-            api("POST", f"/schedules/{selected['id']}/accept", json={"comment": "Planning initial"})
-            st.session_state.pop("initial_result", None)
-            flash("Planning accepté et appliqué.")
-            st.rerun()
-        if retry.button("Régénérer"):
+
+
+def initial_planning() -> None:
+    from dashboard.components.design import workflow_switch
+    from dashboard.pages.settings import preferences
+
+    page_header("Planning", "Générez le planning de départ de la production, vérifiez-le, puis acceptez-le.")
+    twin = api("GET", "/twin")
+    current = api("GET", "/schedules/current", optional=True)
+    if not current or twin.get("applied_plan_stale"):
+        if any(e["status"] == "ANALYZED" for e in api("GET", "/events")):
+            left, right = st.columns([3, 1], vertical_alignment="center")
+            left.info("Une perturbation est en attente. Vous pouvez générer un planning ici.")
+            if right.button("Aller à Replanification", width="stretch"):
+                workflow_switch("reoptimization")
+    if current:
+        planning_result(current, twin, applied=True)
+
+    unavailable = {m["id"] for m in twin["machines"] if m["state"] == "DOWN"}
+    for machine in sorted(unavailable):
+        st.info(f"{machine} est indisponible : ce planning l'évite pour les nouvelles opérations.")
+    if current and any(t["machine_id"] in unavailable and t["start"] < twin["now"] < t["end"]
+                       for t in current["plan"]["tasks"]):
+        st.caption("Les opérations déjà commencées restent en pause jusqu’à la reprise prévue.")
+    available = any(m["state"] == "AVAILABLE" and any(w["end"] > twin["now"] for w in m["calendar"])
+                    for m in twin["machines"])
+    if not twin["orders"] or not available:
+        if not twin["orders"]:
+            st.warning("Aucun ordre à planifier. Ajoutez ou importez des ordres de production.")
+        if not available:
+            st.warning("Aucune machine disponible. Vérifiez les pannes et les horaires de production.")
+        if st.button("Ordres et ressources"):
+            workflow_switch("resources")
+        return
+
+    selected = st.session_state.get("initial_result")
+    if selected and selected.get("state") != "FAILED" and not is_open(selected, current, twin):
+        st.session_state.pop("initial_result", None)
+        selected = None
+        st.warning("La situation a changé. Relancez le calcul pour obtenir un planning à jour.")
+    ready = selected and selected.get("state") == "PROPOSED"
+    def calculate():
+        with st.spinner("Calcul et vérification du planning…"):
+            result = generate_plan("/schedules/generate")
+            st.session_state["initial_result"] = result or {"state": "FAILED"}
+        st.rerun()
+
+    if not ready:
+        title = "Générer un nouveau planning" if current else "Générer le planning"
+        if st.button(title, type="primary", width="stretch"):
             calculate()
+    with st.expander("Réglages avancés"):
+        preferences(planning_only=True)
+    if not selected:
+        return
+    if not ready:
+        plan = selected.get("plan", {})
+        cause = {"INFEASIBLE": "Les contraintes ne permettent pas de terminer les ordres.",
+                 "MODEL_INVALID": "La vérification des contraintes a échoué.",
+                 "UNKNOWN": "Aucune solution trouvée dans le délai ou les créneaux disponibles."}
+        st.error(cause.get(plan.get("status"), "Le moteur de calcul n’a pas répondu.") +
+                 " Vérifiez les compatibilités et les horaires ou changez de méthode dans Réglages avancés.")
+        if plan.get("explanation"):
+            with st.expander("Détail du calcul"):
+                st.write(plan["explanation"])
+        return
+    if selected.get("used_fallback"):
+        st.info("CP-SAT n’a pas abouti dans le délai ou n’a pas trouvé de solution. EDD a pris le relais.")
+    planning_result(selected, twin)
+    if current:
+        st.warning("Cette action remplace le planning de référence.")
+    confirmed = st.checkbox("Je confirme l’application de ce planning.", key="initial-confirm-"+selected["id"])
+    accept, retry = st.columns(2)
+    if accept.button("Accepter ce planning", type="primary", disabled=not confirmed,
+                     key="accept-"+selected["id"], width="stretch"):
+        api("POST", f"/schedules/{selected['id']}/accept", json={"comment": "Planning de référence accepté"})
+        st.session_state.pop("initial_result", None)
+        flash("Planning accepté et enregistré dans l’historique.")
+        st.rerun()
+    if retry.button("Régénérer", width="stretch"):
+        calculate()
 
 
 def decision_panel(selected: dict, current: dict | None, twin: dict, key: str) -> None:

@@ -13,6 +13,8 @@ def generate(factory: Factory, request: SolveRequest, previous: Plan | None = No
         result = solve_heuristic(factory,request,previous)
     if result.status in ("OPTIMAL","FEASIBLE"):
         errors = validate_plan(factory,result,previous)
+        if any(t.start >= factory.now and t.machine_id in request.excluded_machines for t in result.tasks):
+            errors.append("Nouvelle affectation sur une machine indisponible.")
         if errors:
             return Plan(status="MODEL_INVALID",method=request.method,
                         computation_seconds=result.computation_seconds, explanation=errors)

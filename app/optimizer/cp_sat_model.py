@@ -64,7 +64,7 @@ def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None
             continue
         model.add(s >= max(factory.now, order.received))
         presences = []
-        for mid in eligible(factory, op):
+        for mid in eligible(factory, op, request.excluded_machines):
             presence = model.new_bool_var(f"use_{op.id}_{mid}")
             duration = production_duration(factory, op, mid)
             interval = model.new_optional_interval_var(s, duration, e, presence, f"op_{op.id}_{mid}")
@@ -134,7 +134,7 @@ def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None
     tasks = list(frozen.values())
     for op in factory.operations:
         if op.id not in frozen:
-            mid = next(mid for mid in eligible(factory, op) if solver.value(choices[op.id, mid]))
+            mid = next(mid for mid in eligible(factory, op, request.excluded_machines) if solver.value(choices[op.id, mid]))
             tasks.append(make_task(factory, op, mid, solver.value(starts[op.id])))
     result.tasks = sorted(tasks, key=lambda t: (t.start, t.operation_id))
     result.objective = solver.objective_value

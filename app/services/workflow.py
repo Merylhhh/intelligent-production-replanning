@@ -107,6 +107,12 @@ class Workflow:
         previous = Plan.model_validate(current.plan) if current else None
         return self._observe_rl(factory, current, previous, event)
 
+    def unavailable_machines(self, factory):
+        incidents = incident_state.open_incidents(self.session, factory.now)
+        scheduled = {b.resource_id for b in factory.blocks if b.resource_type == "machine"}
+        return tuple(m.id for m in factory.machines if incident_state.is_down(incidents.get(m.id))
+                     or (m.state == "DOWN" and m.id not in scheduled))
+
     def propose(self, request: SolveRequest, event_id: str | None = None) -> dict:
         self.repo.lock()
         if "seconds" not in request.model_fields_set:
@@ -127,6 +133,8 @@ class Workflow:
                 raise ConflictError("Calcul terminé. Aucune proposition ouverte pour cet incident.")
             preferred = "ASSISTED" if request.mode == "ASSISTED" else "REFERENCE"
             return version_dict(next((r for r in open_rows if r.configuration["role"] == preferred), open_rows[0]))
+        if not event:
+            request = request.model_copy(update={"excluded_machines": self.unavailable_machines(factory)})
         configuration = request.model_dump(mode='json')
         assisted = request.mode == 'ASSISTED'
         if assisted and not event:
@@ -175,6 +183,10 @@ class Workflow:
             if row.basis_revision != factory.revision or row.parent_id != root.applied_id:
                 raise ConflictError("Proposition obsolete : recalculer depuis l'etat applique")
             current = self.repo.current()
+            if not row.event_id:
+                unavailable = self.unavailable_machines(factory)
+                if any(t["machine_id"] in unavailable and t["start"] >= factory.now for t in row.plan["tasks"]):
+                    raise ConflictError("Une machine est indisponible. Régénérez le planning.")
             errors = validate_plan(factory,Plan.model_validate(row.plan),Plan.model_validate(current.plan) if current else None)
             if errors:
                 raise ConflictError("Validation independante echouee : " + "; ".join(errors))
@@ -257,10 +269,10 @@ class Workflow:
         factory = self.repo.load()
         current = self.repo.current()
         data = factory.model_dump(mode="json")
-        incidents = incident_state.open_incidents(self.session, factory.now)
+        unavailable = self.unavailable_machines(factory)
         for machine in data["machines"]:
             if machine["state"] in ("AVAILABLE", "DOWN"):
-                machine["state"] = "DOWN" if incident_state.is_down(incidents.get(machine["id"])) else "AVAILABLE"
+                machine["state"] = "DOWN" if machine["id"] in unavailable else "AVAILABLE"
         plan = Plan.model_validate(current.plan) if current else None
         tasks = plan.tasks if plan else []
         complete = {t.operation_id for t in tasks if t.end <= factory.now}

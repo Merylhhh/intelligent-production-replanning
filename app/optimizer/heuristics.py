@@ -35,7 +35,7 @@ def solve_heuristic(factory: Factory, request: SolveRequest, previous: Plan | No
         for op in ready:
             release = max(factory.now, orders[op.order_id].received,
                           max((t.end for t in tasks if t.operation_id in op.predecessors), default=0))
-            for machine in eligible(factory, op):
+            for machine in eligible(factory, op, request.excluded_machines):
                 task = make_task(factory, op, machine, 0)
                 start = first_slot(factory, task, tasks, release)
                 if start is not None:

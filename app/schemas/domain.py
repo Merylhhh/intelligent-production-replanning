@@ -191,6 +191,7 @@ class ProductionOutcome(Contract):
 
 
 class SolveRequest(Contract):
+    excluded_machines: tuple[str, ...] = ()
     mode: Literal["MANUAL", "OBSERVATION", "ASSISTED"] = "OBSERVATION"
     method: Literal["CP-SAT", "EDD", "ATC"] = "CP-SAT"
     seconds: float = Field(default=10, gt=0, le=300)
