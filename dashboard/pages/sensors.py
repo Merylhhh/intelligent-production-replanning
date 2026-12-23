@@ -251,7 +251,19 @@ def sensors() -> None:
         _live_machines()
     else:
         _machine_panel(status, mqtt)
-    readings = api('GET','/telemetry/readings',params={'limit':10000})
+    windows = {"3 minutes": 3, "1 minute": 1, "10 minutes": 10, "1 heure": 60, "Tout": None}
+    minutes = windows[st.session_state.get("telemetry-window-filter", "3 minutes")]
+    params = {"limit": 1000 if minutes is None else min(10000, 4 * (minutes * 60 + 1))}
+    if minutes:
+        params["minutes"] = minutes
+    else:
+        chunk = st.number_input("Lot de 1 000 mesures", min_value=1, value=1, key="history-lot")
+        params["offset"] = (chunk-1)*1000
+    for option, field in (("telemetry-source-filter", "source"), ("telemetry-machine-filter", "machine_id")):
+        selected = st.session_state.get(option, "Toutes")
+        if selected != "Toutes":
+            params[field] = selected
+    readings = api("GET", "/telemetry/readings", params=params)
     for sample in readings:
         # Older captures predate the amplitude field. Derive it from all three axes for display.
         axes = [sample.get(f'acceleration_{axis}_m_s2') for axis in 'xyz']
@@ -260,7 +272,7 @@ def sensors() -> None:
             sample['accel_amplitude'] = (x*x + y*y + (z-9.81)**2)**.5
     alerts = api('GET','/telemetry/alerts')
     linked = sum(bool(a.get('event_id')) for a in alerts)
-    st.caption(f"Historique chargé à {datetime.now():%H:%M:%S} · {len(readings)} mesures · "
+    st.caption(f"Fenêtre chargée à {datetime.now():%H:%M:%S} · {len(readings)} mesures · "
                f"{len(alerts)} alertes · {linked} événements liés. Cliquez sur Actualiser pour le mettre à jour.")
     with st.expander('Détail des sources et dernières mesures Wokwi enregistrées'):
         st.write(source_summary(status))
@@ -318,7 +330,7 @@ def sensors() -> None:
     with measures:
         if not readings:
             empty_state('Aucune mesure enregistrée.','Wokwi, les séquences simulées et les imports apparaîtront ici pour les quatre machines.')
-        else:
+        if readings or 'telemetry-source-filter' in st.session_state:
             st.subheader('Filtres des mesures et graphiques')
             f_source, f_machine, f_window = st.columns([1, 1, 1.2])
             source_options = ['WOKWI', 'GENERATOR', 'IMPORTED', 'SIMULATED', 'Toutes']
@@ -335,7 +347,7 @@ def sensors() -> None:
                 help='WOKWI inclut le direct et les captures du connecteur identifiées par wokwi-.')
             machine_options = ['Toutes'] + [m['id'] for m in twin['machines']]
             selected_machine = f_machine.selectbox('Machine', machine_options, index=0, key='telemetry-machine-filter')
-            window_options = {'3 minutes': 3, '1 minute': 1, '10 minutes': 10, '1 heure': 60, 'Tout': None}
+            window_options = windows
             selected_window = f_window.selectbox('Fenêtre de temps', list(window_options), index=0,
                                                  key='telemetry-window-filter')
             filtered = _filter_readings(readings, selected_source, selected_machine, window_options[selected_window])

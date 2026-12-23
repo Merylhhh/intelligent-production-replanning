@@ -55,7 +55,7 @@ def twin(db: DB):
 
 @router.get("/machines")
 def machines(db: DB):
-    return Workflow(db).repo.load().machines
+    return Workflow(db).twin()["machines"]
 
 
 @router.get("/molds")
@@ -155,9 +155,11 @@ def record_outcome(version_id: str, request: ProductionOutcome, db: DB):
 
 
 @router.get("/events")
-def events(db: DB):
+def events(db: DB, archived: bool=False):
     return [dict(id=r.id,status=r.status,payload=r.payload,analysis=r.analysis,
-                 created_at=r.created_at.isoformat()) for r in db.scalars(select(EventRow).order_by(EventRow.created_at))]
+                 created_at=r.created_at.isoformat(), closed_at=r.closed_at, archived_at=r.archived_at)
+            for r in db.scalars(select(EventRow).where(EventRow.archived_at.is_not(None) if archived
+                else EventRow.archived_at.is_(None)).order_by(EventRow.created_at))]
 
 
 @router.get("/events/{event_id}/recommendation")
@@ -177,9 +179,15 @@ def monitor(request: MonitoringRequest,db: DB):
 
 
 @router.get("/alerts")
-def alerts(db: DB):
-    return [{**r.payload,'id':r.id,'event_id':r.event_id,'reading_id':r.reading_id,'policy':r.policy or {}}
-            for r in db.scalars(select(AlertRow))]
+def alerts(db: DB, archived: bool=False, active: bool=False, offset: int=0, limit: int=500):
+    from app.services.incident_state import open_incidents
+    from app.services.telemetry_service import alert_dict
+    if active:
+        return [alert_dict(row) for row in open_incidents(db, Workflow(db).repo.root().metadata_payload["now"]).values()]
+    query = select(AlertRow).where(AlertRow.archived_at.is_not(None) if archived else AlertRow.archived_at.is_(None))
+    query = query.order_by(AlertRow.payload["date"].as_string().desc(), AlertRow.id)
+    return [dict(alert_dict(r), archived_at=r.archived_at) for r in db.scalars(
+        query.limit(max(1, min(1000, limit))).offset(max(0, offset)))]
 
 
 @router.get("/validations")
@@ -191,7 +199,7 @@ def validations(db: DB):
 @router.get("/machine-history")
 def machine_history(db: DB):
     return [dict(id=r.id,machine_id=r.machine_id,event_id=r.event_id,payload=r.payload)
-            for r in db.scalars(select(MachineHistoryRow))]
+            for r in db.scalars(select(MachineHistoryRow).join(EventRow).where(EventRow.archived_at.is_(None)))]
 
 
 @router.get("/kpis")

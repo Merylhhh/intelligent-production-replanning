@@ -106,6 +106,17 @@ def history_exports() -> None:
         else:
             empty_state('Aucune décision enregistrée.')
     with tabs[2]:
+        if st.toggle("Consulter les archives", key="history-archive"):
+            kind = st.radio("Archives", ["Alertes", "Événements"], horizontal=True)
+            if kind == "Alertes":
+                page = st.number_input("Page de 100 alertes", min_value=1, value=1)
+                archived = api("GET", "/alerts", params={"archived": True, "offset": (page-1)*100, "limit": 100})
+                st.dataframe([{"Date": a["date"], "Ressource": a["resource_id"], "Type": label(a["type"]),
+                               "Description": a["description"], "Événement": a.get("event_id")} for a in archived],
+                             hide_index=True, width="stretch")
+            else:
+                st.dataframe(event_rows(api("GET", "/events", params={"archived": True})), hide_index=True, width="stretch")
+
         st.subheader('Événements industriels')
         st.caption('Retrouvez les perturbations et leurs effets sur les opérations.')
         st.dataframe(pd.DataFrame(event_rows(events)),width='stretch',hide_index=True)

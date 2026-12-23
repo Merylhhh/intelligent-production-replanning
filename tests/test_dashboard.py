@@ -53,6 +53,8 @@ class UIBackend:
                 '/telemetry/status':{'source_counts':{},'streams':[],'hardware_connected':False},
                 '/health/mqtt':{'connected':False,'messages_received':0,'messages_recorded':0,
                     'messages_ignored':0,'ignored_reasons':{},'last_ignored_reason':None},
+                '/telemetry/live':{'connected':True, 'stale':5, 'alerts':[], 'readings':[],
+                    'machines':[dict(machine_id=m['id'],status='NO_DATA',age=None,sample={}) for m in twin['machines']]},
                 '/telemetry/readings':[],'/telemetry/alerts':[]}
             if path.endswith('/recommendation'):
                 return dict(dqn=dict(method='ATC', version='dqn-preview', scores={'EDD':-4.,'ATC':-1.,'CP-SAT':-2.}))
@@ -335,7 +337,7 @@ def test_sensor_page_requests_readings_for_all_machines_and_sources(ui_backend):
     page=page_test('sensors','sensors')
     assert not page.exception,[e.message for e in page.exception]
     request=next(call for call in ui_backend.calls if call[:2]==('GET','/telemetry/readings'))
-    assert request[2]['params']=={'limit':10000}
+    assert request[2]['params']=={'limit':724,'minutes':3}
     alerts=next(call for call in ui_backend.calls if call[:2]==('GET','/telemetry/alerts'))
     assert alerts[2]=={}
 
@@ -510,3 +512,34 @@ def test_dashboard_opens_only_current_proposals(ui_backend):
     ui_backend.history[1]["basis_revision"] -= 1
     page.run()
     assert not any(b.label == "Voir le nouveau planning" for b in page.button)
+
+
+def test_live_cards_status_and_selection(ui_backend, monkeypatch):
+    import dashboard.pages.monitoring as module
+    original = module.api
+    failed = False
+
+    def api(method, path, **kwargs):
+        data = original(method, path, **kwargs)
+        if path == "/telemetry/live":
+            data["machines"][0].update(age=1, status="DOWN" if failed else "NORMAL",
+                                       sample={"temperature_c": 65, "vibration_mm_s": 2, "current_a": 11})
+            if failed:
+                data["alerts"] = [dict(id="stop", resource_id="M1", type="SENSOR_STOP", event_id="incident")]
+        return data
+
+    monkeypatch.setattr(module, "api", api)
+    page = page_test("monitoring", "live")
+    assert not page.exception
+    assert any(":green-badge[Normal]" in item.value for item in page.markdown)
+    assert len(page.success) == 1 and len(page.get("plotly_chart")) == 3
+    failed = True
+    page.selectbox(key="live-machine").set_value("M2").run()
+    assert any(":red-badge[En panne]" in item.value for item in page.markdown)
+    assert sum(b.label == "Replanifier" for b in page.button) == 1
+    failed = False
+    page.run()
+    assert page.selectbox(key="live-machine").value == "M2"
+    assert any(":green-badge[Normal]" in item.value for item in page.markdown)
+    assert not any(b.label == "Replanifier" for b in page.button)
+    assert not any(path == "/telemetry/readings" for _, path, _ in ui_backend.calls)

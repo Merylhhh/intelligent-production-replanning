@@ -213,6 +213,7 @@ def offer_return(flow, event_id, minute):
 def release_returned_blocks(flow, factory, machine, minute):
     """A fresh incident must not be masked by a previous estimated stop."""
     offers = flow.session.scalars(select(EventRow).where(
+        EventRow.archived_at.is_(None),
         EventRow.payload["resource_id"].as_string() == machine,
         EventRow.analysis["return_offer"]["time"].as_integer() <= minute,
         EventRow.analysis["return_offer"]["event_id"].as_string().is_(None)))

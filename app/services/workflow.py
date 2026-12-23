@@ -6,7 +6,7 @@ from app.repositories.factory_repository import FactoryRepository
 from app.schemas.domain import Factory, Plan, EventInput, SolveRequest, ProductionOutcome
 from app.services.data_service import synthetic_factory, import_orders_csv
 from app.services.event_service import apply_event
-from app.services import auto_replanning
+from app.services import auto_replanning, incident_state
 from app.services.scheduling_service import generate
 from app.monitoring.rules import detect, Thresholds
 from app.validation.plans import validate_plan
@@ -50,7 +50,7 @@ class Workflow:
         self.repo.save(factory)
         return factory
 
-    def receive_event(self, event: EventInput, *, allow_sensor_stop_chain: bool = False) -> dict:
+    def receive_event(self, event: EventInput, *, allow_sensor_stop_chain: bool = False, sensor=False) -> dict:
         self.repo.lock()
         factory = self.repo.load()
         current = self.repo.current()
@@ -58,6 +58,9 @@ class Workflow:
             raise ConflictError("La poursuite d'un incident capteur ne concerne que les perturbations machine")
         if current and current.basis_revision != factory.revision and not allow_sensor_stop_chain:
             raise ConflictError("Valider une proposition a jour avant un nouvel evenement ; la reference est obsolete")
+        manual = not sensor and event.type.value in ("MACHINE_DOWN", "MACHINE_DELAY")
+        if manual and event.resource_id in incident_state.open_incidents(self.session, event.time, reconcile=True):
+            raise ConflictError("Cette machine a déjà une alerte ouverte.")
         previous = Plan.model_validate(current.plan) if current else None
         updated,affected = apply_event(factory,event,previous)
         row = EventRow(type=event.type.value,status="NEW",payload=event.model_dump(mode="json"),analysis={})
@@ -71,7 +74,8 @@ class Workflow:
                             reason="Operations impactees ou absence de planning" if needs else "Aucune operation dans la plage ; revalidation du plan requise")
         if event.type.value in ("MACHINE_DOWN","MACHINE_DELAY"):
             self.session.add(MachineHistoryRow(machine_id=event.resource_id,event_id=row.id,payload=row.payload))
-        self._alerts(updated, previous, row.id)
+        if manual:
+            incident_state.manual_alert(self.session, row)
         return dict(id=row.id,status=row.status,**row.analysis)
 
     def _observe_rl(self, factory, current, previous, event):
@@ -183,7 +187,7 @@ class Workflow:
                     resolved.append(event.id)
             if automatic:
                 row.configuration = {**row.configuration, "automatic_accept": True, "resolved_events": resolved}
-            self._alerts(factory,Plan.model_validate(row.plan),row.event_id)
+
         else:
             row.state = "REJECTED"
         self.session.add(ValidationRow(version_id=row.id,decision="ACCEPT" if accept else "REJECT",comment=comment))
@@ -216,23 +220,45 @@ class Workflow:
         self.session.flush()
         return outcome
 
-    def _alerts(self, factory: Factory, plan: Plan | None, event_id: str | None) -> None:
-        for alert in detect(factory,plan):
-            self.session.add(AlertRow(event_id=event_id,payload=alert))
+    def _alerts(self, factory, plan, event_id=None, thresholds=Thresholds()):
+        # Reconcile explicit rule checks. Sensor incidents already own their alert.
+        existing = {(row.payload["type"], row.payload["resource_id"]): row
+                    for row in self.session.scalars(select(AlertRow).where(
+                        AlertRow.archived_at.is_(None), AlertRow.payload["active"].as_boolean().is_(True),
+                        AlertRow.payload["source"].as_string() == "RULES"))}
+        rows = []
+        seen = set()
+        for alert in detect(factory, plan, thresholds):
+            key = (alert["type"], alert["resource_id"])
+            if key in seen or key[0] in {"LONG_STOP", "MACHINE_DOWN"}:
+                continue
+            seen.add(key)
+            row = existing.pop(key, None)
+            if row is None:
+                row = AlertRow(event_id=event_id, payload={**alert, "active": True, "source": "RULES"})
+                self.session.add(row)
+            rows.append(row)
+        for row in existing.values():
+            incident_state.close(self.session, row)
+        self.session.flush()
+        return rows
 
     def monitor(self, thresholds: Thresholds) -> list[dict]:
         self.repo.lock()
         current = self.repo.current()
-        alerts = detect(self.repo.load(),Plan.model_validate(current.plan) if current else None,thresholds)
-        rows = [AlertRow(payload=a) for a in alerts]
-        self.session.add_all(rows)
-        self.session.flush()
-        return [dict(id=r.id,**r.payload) for r in rows]
+        factory = self.repo.load()
+        rows = self._alerts(factory, Plan.model_validate(current.plan) if current else None, thresholds=thresholds)
+        rows.extend(incident_state.open_incidents(self.session, factory.now, reconcile=True).values())
+        return [dict(id=r.id, **r.payload) for r in rows]
 
     def twin(self) -> dict:
         factory = self.repo.load()
         current = self.repo.current()
         data = factory.model_dump(mode="json")
+        incidents = incident_state.open_incidents(self.session, factory.now)
+        for machine in data["machines"]:
+            if machine["state"] in ("AVAILABLE", "DOWN"):
+                machine["state"] = "DOWN" if incident_state.is_down(incidents.get(machine["id"])) else "AVAILABLE"
         plan = Plan.model_validate(current.plan) if current else None
         tasks = plan.tasks if plan else []
         complete = {t.operation_id for t in tasks if t.end <= factory.now}
@@ -242,6 +268,7 @@ class Workflow:
             key = operation_by_order[order["id"]]
             order["status"] = "COMPLETED" if key in complete else "IN_PROGRESS" if key in running else "PENDING"
         data["return_offers"] = list(self.session.scalars(select(EventRow.id).where(
+            EventRow.archived_at.is_(None),
             EventRow.analysis["return_offer"]["detected_at"].as_string().is_not(None),
             EventRow.analysis["return_offer"]["event_id"].as_string().is_(None)
         ).order_by(EventRow.created_at)))

@@ -33,8 +33,14 @@ def mqtt_health():
 
 
 @router.get('/telemetry/readings')
-def readings(db: DB,machine_id: str | None=None,limit: int=Query(default=200,ge=1,le=10000)):
-    return TelemetryService(db).readings(machine_id,limit)
+def readings(db: DB,machine_id: str | None=None,limit: int=Query(default=200,ge=1,le=10000),
+             source: str | None=None, minutes: int | None=Query(None, ge=1, le=1440), offset: int=Query(0,ge=0)):
+    return TelemetryService(db).readings(machine_id,limit,source,minutes,offset)
+
+
+@router.get('/telemetry/live')
+def live(db: DB, machine_id: str):
+    return TelemetryService(db).live(machine_id)
 
 
 @router.get('/telemetry/alerts')

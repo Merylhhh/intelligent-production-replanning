@@ -16,10 +16,7 @@ def production():
     twin = api("GET", "/twin")
     current = api("GET", "/schedules/current", optional=True)
     now = twin["now"]
-    stopped = {b["resource_id"] for b in twin["blocks"] if b["resource_type"] == "machine"
-               and b["start"] <= now < b["end"]}
-    available = sum(m["state"] == "AVAILABLE" and m["id"] not in stopped
-                    and any(w["start"] <= now < w["end"] for w in m["calendar"])
+    available = sum(m["state"] == "AVAILABLE" and any(w["start"] <= now < w["end"] for w in m["calendar"])
                     for m in twin["machines"])
     events = api("GET", "/events") if not current or twin.get("applied_plan_stale") else []
     cards = [

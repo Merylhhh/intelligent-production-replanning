@@ -33,3 +33,42 @@ Le mode expert regroupe les règles, les seuils, la simulation, l’import JSON,
 - `tests/test_dashboard.py` et `tests/test_incident_workflow.py` vérifient le rendu et les appels à l’API.
 
 Avec PostgreSQL de test configuré, lancer `python -m pytest -q`. Pour la vérification visuelle, lancer l’API puis `python -m streamlit run dashboard/app.py` et ouvrir les sept pages. Le parcours de décision peut être testé sans capteur physique.
+
+## Surveillance et cycle des alertes
+
+La page **Surveillance** actualise ses quatre cartes et les courbes toutes les deux secondes. Le formulaire de déclaration reste hors de cette actualisation. La sélection reste en mémoire. Le voyant se base sur l’heure de réception en base. Une connexion au broker seule ne signifie pas que les capteurs envoient des mesures. Après cinq secondes sans données, les valeurs périmées disparaissent. Une panne confirmée reste signalée tant qu’aucune reprise n’est établie.
+
+La vue interroge `GET /api/telemetry/live?machine_id=M2`. Elle récupère la dernière mesure de chaque machine, les alertes ouvertes et trois minutes de mesures pour la machine sélectionnée. Les pointillés indiquent les seuils configurés dans `config/wokwi.toml`. Dans **Paramètres → Mode expert → Capteurs, simulation et import JSON**, les filtres s’appliquent côté serveur selon l’heure d’observation. La fenêtre « Tout » est consultable par lots de 1 000 mesures. Le CSV exporte la sélection chargée.
+
+### Diagnostic du 23 décembre 2026
+
+La base locale contenait 52 840 alertes et 3 706 événements. Les règles de planification avaient créé 48 396 lignes sans mesure associée, dont 18 563 arrêts prolongés, 14 846 pannes machine, 11 244 retards et 3 743 risques de retard. Chaque événement et chaque acceptation réinséraient les résultats pour toute l’usine. Plusieurs indisponibilités superposées sur une même machine produisaient plusieurs alertes de durée. Le générateur était à l’origine de 3 694 événements. Une même vibration pouvait déclencher plusieurs seuils, notamment courant, accélération et cadence. Ces comptages ne permettent pas de déduire le nombre exact de pannes physiques passées.
+
+Les états persistés du planning reprenaient les indisponibilités estimées à une horloge simulée souvent figée à la minute 34. Accepter un planning résolvait la décision sans signaler la reprise de la machine. L’affichage des machines utilise désormais les incidents ouverts. Le planning conserve ses contraintes et l’utilisateur peut demander le recalcul de reprise.
+
+### Une alerte par épisode
+
+- `app/services/telemetry_service.py` conserve les signaux confirmés dans une alerte par machine. Le verrou existant de l’usine protège la création de l’alerte et de l’événement. Le détecteur travaille sur les mesures. Les annotations d’apprentissage sont conservées.
+- `app/services/incident_state.py` sépare le retour physique, daté par `closed_at`, de la décision du planificateur. La reprise ferme l’alerte quand les signaux de l’épisode sont revenus à la normale. Une déclaration manuelle expire à la fin de sa durée ou après une reprise mesurée. La disparition d’un capteur ne prouve pas la reprise.
+- `app/services/workflow.py` conserve les règles de surveillance à la demande. Les contrôles répétés réutilisent les alertes ouvertes. Les validations ne dupliquent plus les alertes de l’usine.
+- `dashboard/pages/monitoring.py` affiche les incidents actifs. **Replanifier** ouvre la comparaison déjà calculée. Les réglages et les données détaillées restent dans le mode expert.
+
+### Archivage reproductible
+
+Après mise à jour de la base, lancer dans l’environnement Python du projet les commandes suivantes.
+
+```powershell
+python -m alembic upgrade head
+python scripts/archive_old_alerts.py --dry-run
+python scripts/archive_old_alerts.py
+```
+
+La migration `0006` ajoute les dates de clôture et d’archivage ainsi que les index. Le mode à blanc compte les candidats sans modifier les tables métier ni créer de CSV. Le script écrit les deux tables intégrales avant tout marquage dans un nouveau dossier UTC sous `data/archive/`. Il vérifie les nombres de lignes avant de renseigner `archived_at`. Les CSV locaux sont exclus de Git.
+
+Le script cible les anciens instantanés de règles sans cycle de vie, les événements résolus avant aujourd’hui sans épisode encore suivi, les alertes liées à ces événements et les anciennes alertes sans événement ou dépassées par une panne plus récente. Les décisions en attente restent visibles. Le premier passage a archivé 52 838 alertes et 3 704 événements. Les deux arrêts simulés récents sur M1 et M2 ont été conservés. La table `sensor_readings` comptait 111 016 lignes avant et après l’opération. Aucun relevé n’a été supprimé.
+
+Pour consulter les archives, ouvrir **Historique → Événements et machines → Consulter les archives**. Les alertes sont paginées par groupes de 100.
+
+### Tests ciblés
+
+`python -m pytest -q tests/test_surveillance.py tests/test_dashboard.py tests/test_telemetry_postgres.py` couvre les mesures normales, la panne à plusieurs signaux, l’unicité de l’événement, le calcul automatique, la reprise, le rendu des cartes et l’archivage dans la base de test.
