@@ -21,3 +21,7 @@ temp
 *.log
 .vscode
 .idea
+
+# Local ML prediction history
+app/ml/artifacts/history/
+app/ml/artifacts/active.json.tmp

@@ -51,6 +51,8 @@ services:
       timeout: 5s
       retries: 6
       start_period: 60s
+    volumes:
+      - ml_artifacts:/app/app/ml/artifacts
 
   frontend:
     image: intelligent-production-replanning:local
@@ -93,3 +95,5 @@ services:
 volumes:
   postgres_data:
     name: ${POSTGRES_VOLUME_NAME:-intelligent-production-replanning-pg18-data}
+  ml_artifacts:
+    name: ${ML_ARTIFACTS_VOLUME_NAME:-intelligent-production-replanning-ml-artifacts}

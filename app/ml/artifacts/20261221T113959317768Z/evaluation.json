@@ -1,0 +1,367 @@
+{
+  "warning": "Modèle entraîné et évalué uniquement sur des données simulées (GENERATOR). Ces performances ne sont pas validées sur une usine réelle.",
+  "models": {
+    "random_forest": {
+      "rows": 14400,
+      "accuracy": 0.9985416666666667,
+      "macro_precision": 0.99953125,
+      "macro_recall": 0.995671887881286,
+      "macro_f1": 0.9975824528842984,
+      "per_class": {
+        "normal": {
+          "precision": 0.998125,
+          "recall": 1.0,
+          "f1-score": 0.9990616202690021,
+          "support": 11179.0
+        },
+        "thermique": {
+          "precision": 1.0,
+          "recall": 0.9826875515251443,
+          "f1-score": 0.9912681912681913,
+          "support": 1213.0
+        },
+        "vibration": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 936.0
+        },
+        "arret": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 1072.0
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "normal",
+          "thermique",
+          "vibration",
+          "arret"
+        ],
+        "values": [
+          [
+            11179,
+            0,
+            0,
+            0
+          ],
+          [
+            21,
+            1192,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            936,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1072
+          ]
+        ]
+      },
+      "episodes": {
+        "false_alarms": 0,
+        "per_class": {
+          "thermique": {
+            "episodes": 106,
+            "detected": 106,
+            "mean_delay_samples": 0.19811320754716982
+          },
+          "vibration": {
+            "episodes": 80,
+            "detected": 80,
+            "mean_delay_samples": 0.0
+          },
+          "arret": {
+            "episodes": 93,
+            "detected": 93,
+            "mean_delay_samples": 0.0
+          }
+        }
+      }
+    },
+    "existing_rules_ewma": {
+      "rows": 14400,
+      "accuracy": 0.8641666666666666,
+      "macro_precision": 0.7679461086329683,
+      "macro_recall": 0.8302137132795138,
+      "macro_f1": 0.7923609908158877,
+      "per_class": {
+        "normal": {
+          "precision": 0.9409012793584113,
+          "recall": 0.8815636461221934,
+          "f1-score": 0.9102664757770286,
+          "support": 11179.0
+        },
+        "thermique": {
+          "precision": 0.4603260869565217,
+          "recall": 0.6982687551525144,
+          "f1-score": 0.5548640681297085,
+          "support": 1213.0
+        },
+        "vibration": {
+          "precision": 0.84251968503937,
+          "recall": 0.9145299145299145,
+          "f1-score": 0.8770491803278688,
+          "support": 936.0
+        },
+        "arret": {
+          "precision": 0.8280373831775701,
+          "recall": 0.8264925373134329,
+          "f1-score": 0.8272642390289449,
+          "support": 1072.0
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "normal",
+          "thermique",
+          "vibration",
+          "arret"
+        ],
+        "values": [
+          [
+            9855,
+            980,
+            160,
+            184
+          ],
+          [
+            366,
+            847,
+            0,
+            0
+          ],
+          [
+            77,
+            3,
+            856,
+            0
+          ],
+          [
+            176,
+            10,
+            0,
+            886
+          ]
+        ]
+      },
+      "episodes": {
+        "false_alarms": 0,
+        "per_class": {
+          "thermique": {
+            "episodes": 106,
+            "detected": 105,
+            "mean_delay_samples": 3.4761904761904763
+          },
+          "vibration": {
+            "episodes": 80,
+            "detected": 80,
+            "mean_delay_samples": 1.0
+          },
+          "arret": {
+            "episodes": 93,
+            "detected": 93,
+            "mean_delay_samples": 2.0
+          }
+        }
+      }
+    },
+    "simple_rule": {
+      "rows": 14400,
+      "accuracy": 0.9983333333333333,
+      "macro_precision": 0.9994644291707578,
+      "macro_recall": 0.9950535861500412,
+      "macro_f1": 0.997234009040362,
+      "per_class": {
+        "normal": {
+          "precision": 0.9978577166830314,
+          "recall": 1.0,
+          "f1-score": 0.9989277097667769,
+          "support": 11179.0
+        },
+        "thermique": {
+          "precision": 1.0,
+          "recall": 0.9802143446001649,
+          "f1-score": 0.9900083263946711,
+          "support": 1213.0
+        },
+        "vibration": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 936.0
+        },
+        "arret": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 1072.0
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "normal",
+          "thermique",
+          "vibration",
+          "arret"
+        ],
+        "values": [
+          [
+            11179,
+            0,
+            0,
+            0
+          ],
+          [
+            24,
+            1189,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            936,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1072
+          ]
+        ]
+      },
+      "episodes": {
+        "false_alarms": 0,
+        "per_class": {
+          "thermique": {
+            "episodes": 106,
+            "detected": 106,
+            "mean_delay_samples": 0.22641509433962265
+          },
+          "vibration": {
+            "episodes": 80,
+            "detected": 80,
+            "mean_delay_samples": 0.0
+          },
+          "arret": {
+            "episodes": 93,
+            "detected": 93,
+            "mean_delay_samples": 0.0
+          }
+        }
+      }
+    }
+  },
+  "ewma_temperature_only": {
+    "thermal_row_recall": 0.6982687551525144,
+    "normal_rows_in_alarm": 0.10412380356024689,
+    "thermal_episodes": {
+      "episodes": 106,
+      "detected": 105,
+      "mean_delay_samples": 3.4761904761904763
+    }
+  },
+  "errors": {
+    "errors": 21,
+    "groups": [
+      {
+        "true": "thermique",
+        "predicted": "normal",
+        "count": 21,
+        "median_position_in_episode": 0.0,
+        "median_temperature_c": 66.4,
+        "median_vibration_mm_s": 1.94
+      }
+    ]
+  },
+  "feature_importance": {
+    "impurity": {
+      "temperature_c": 0.29178844144338945,
+      "vibration_mm_s": 0.11607372423283849,
+      "current_a": 0.20357602293645655,
+      "acceleration_x_m_s2": 0.08629360330553107,
+      "acceleration_y_m_s2": 0.0003025069375666685,
+      "acceleration_z_m_s2": 0.0003586491297259607,
+      "accel_amplitude": 0.06215433969094253,
+      "cycle_time_s": 0.08904622378762994,
+      "pieces_per_min": 0.08744530711894333,
+      "running": 0.06296118141697589
+    },
+    "permutation_test": {
+      "temperature_c": 0.1177809457513097,
+      "vibration_mm_s": 0.0,
+      "current_a": 0.10564897094556351,
+      "acceleration_x_m_s2": 0.0,
+      "acceleration_y_m_s2": 0.0,
+      "acceleration_z_m_s2": 0.0,
+      "accel_amplitude": 0.0,
+      "cycle_time_s": 0.0,
+      "pieces_per_min": 0.0,
+      "running": 0.0
+    }
+  },
+  "noise_robustness": [
+    {
+      "noise_factor": 1,
+      "models": {
+        "random_forest": {
+          "macro_f1": 0.7712382573156454,
+          "false_positive_rate_normal": 0.40683424277663477
+        },
+        "existing_rules_ewma": {
+          "macro_f1": 0.7908020114008136,
+          "false_positive_rate_normal": 0.12165667769925753
+        },
+        "simple_rule": {
+          "macro_f1": 0.8511566192610803,
+          "false_positive_rate_normal": 0.19053582610251363
+        }
+      }
+    },
+    {
+      "noise_factor": 2,
+      "models": {
+        "random_forest": {
+          "macro_f1": 0.7188878046587164,
+          "false_positive_rate_normal": 0.5660613650594866
+        },
+        "existing_rules_ewma": {
+          "macro_f1": 0.7792941021420938,
+          "false_positive_rate_normal": 0.14321495661508185
+        },
+        "simple_rule": {
+          "macro_f1": 0.7878794591703796,
+          "false_positive_rate_normal": 0.3202433133553985
+        }
+      }
+    },
+    {
+      "noise_factor": 4,
+      "models": {
+        "random_forest": {
+          "macro_f1": 0.648056038122454,
+          "false_positive_rate_normal": 0.6689328204669469
+        },
+        "existing_rules_ewma": {
+          "macro_f1": 0.7046472752961759,
+          "false_positive_rate_normal": 0.26737633061991234
+        },
+        "simple_rule": {
+          "macro_f1": 0.7032871773135948,
+          "false_positive_rate_normal": 0.4232936756418284
+        }
+      }
+    }
+  ]
+}

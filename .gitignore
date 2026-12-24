@@ -58,3 +58,7 @@ wokwi/direct_mqtt/.pio/
 data/archive/
 
 .coverage*
+
+# Local ML prediction history
+app/ml/artifacts/history/
+app/ml/artifacts/active.json.tmp

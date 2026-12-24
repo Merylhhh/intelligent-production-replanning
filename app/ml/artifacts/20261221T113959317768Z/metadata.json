@@ -1,0 +1,121 @@
+{
+  "data_origin": "SIMULATED_BY_SensorGenerator_OFFLINE",
+  "source": "GENERATOR",
+  "train_seeds": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108
+  ],
+  "test_seeds": [
+    301,
+    302,
+    303
+  ],
+  "seconds_per_run": 1200,
+  "train_rows": 38400,
+  "test_rows": 14400,
+  "train_class_counts": {
+    "normal": 29686,
+    "arret": 3029,
+    "vibration": 2870,
+    "thermique": 2815
+  },
+  "test_class_counts": {
+    "normal": 11179,
+    "thermique": 1213,
+    "arret": 1072,
+    "vibration": 936
+  },
+  "cleaning": {
+    "train": {
+      "input": 38400,
+      "not_generator": 0,
+      "unlabelled": 0,
+      "duplicate_id": 0,
+      "duplicate_observation": 0,
+      "incomplete_or_invalid": 0,
+      "incoherent_stop_with_production": 0,
+      "kept": 38400
+    },
+    "test": {
+      "input": 14400,
+      "not_generator": 0,
+      "unlabelled": 0,
+      "duplicate_id": 0,
+      "duplicate_observation": 0,
+      "incomplete_or_invalid": 0,
+      "incoherent_stop_with_production": 0,
+      "kept": 14400
+    }
+  },
+  "search": {
+    "best_params": {
+      "max_depth": 8,
+      "min_samples_leaf": 1
+    },
+    "cv_macro_f1": 0.9975716634983627,
+    "folds": 4,
+    "candidates": [
+      {
+        "params": {
+          "max_depth": 8,
+          "min_samples_leaf": 1
+        },
+        "mean": 0.9975716634983627,
+        "std": 0.0006029136997066586
+      },
+      {
+        "params": {
+          "max_depth": 8,
+          "min_samples_leaf": 5
+        },
+        "mean": 0.9975716634983627,
+        "std": 0.0006029136997066586
+      },
+      {
+        "params": {
+          "max_depth": null,
+          "min_samples_leaf": 1
+        },
+        "mean": 0.9975716634983627,
+        "std": 0.0006029136997066586
+      },
+      {
+        "params": {
+          "max_depth": null,
+          "min_samples_leaf": 5
+        },
+        "mean": 0.9975194987246967,
+        "std": 0.0005398076834589972
+      }
+    ]
+  },
+  "n_estimators": 100,
+  "version": "20261221T113959317768Z",
+  "warning": "Modèle entraîné et évalué uniquement sur des données simulées (GENERATOR). Ces performances ne sont pas validées sur une usine réelle.",
+  "classes": [
+    "normal",
+    "thermique",
+    "vibration",
+    "arret"
+  ],
+  "features": [
+    "temperature_c",
+    "vibration_mm_s",
+    "current_a",
+    "acceleration_x_m_s2",
+    "acceleration_y_m_s2",
+    "acceleration_z_m_s2",
+    "accel_amplitude",
+    "cycle_time_s",
+    "pieces_per_min",
+    "running"
+  ],
+  "sklearn_version": "1.9.1",
+  "sha256": "d76cf280a60afb3407dc746707d0efbe3ca183646e2c246ff540c9d0880db880"
+}
