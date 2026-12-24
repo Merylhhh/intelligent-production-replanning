@@ -16,20 +16,20 @@ from dashboard.components.presentation import (
 )
 
 
-def machines() -> None:
+def machines(*, embedded=False) -> None:
     twin = api('GET', '/twin')
     current = api('GET', '/schedules/current', optional=True)
     tasks = current['plan']['tasks'] if current else []
     kpis = current.get('kpis', {}) if current else {}
-    if page_header('Machines', 'Disponibilité et charge des ressources de production.',
+    if not embedded and page_header('Machines', 'Disponibilité et charge des ressources de production.',
                    action_label='Actualiser', action_icon=':material/refresh:', action_key='refresh-machines'):
         st.rerun()
 
     values = [
         ('Total', len(twin['machines']), '▦', 'Machines déclarées'),
-        ('Disponibles', sum(m['state'] == 'AVAILABLE' for m in twin['machines']), '✓', 'État backend'),
-        ('En panne', sum(m['state'] == 'DOWN' for m in twin['machines']), '!', 'État backend'),
-        ('Utilisation moyenne', f"{sum(kpis.get('utilization', {}).values()) / len(kpis['utilization']):.0%}" if kpis.get('utilization') else '—', '◴', 'Plan appliqué'),
+        ('Disponibles', sum(m['state'] == 'AVAILABLE' for m in twin['machines']), '✓', 'État actuel'),
+        ('En panne', sum(m['state'] == 'DOWN' for m in twin['machines']), '!', 'État actuel'),
+        ('Utilisation moyenne', f"{sum(kpis.get('utilization', {}).values()) / len(kpis['utilization']):.0%}" if kpis.get('utilization') else '—', '◴', 'Planning actif'),
     ]
     columns = st.columns(4)
     for col, args in zip(columns, values):
@@ -60,26 +60,26 @@ def machines() -> None:
                     st.caption('Utilisation disponible après acceptation d’un planning.')
                 st.write(f'**Opération en cours**  {operation}')
                 stop = kpis.get('downtime', {}).get(machine['id'])
-                st.caption(f"Arrêt cumulé de la référence : {stop if stop is not None else '—'} min · Capacité : {machine['capacity']} unités")
+                st.caption(f"Arrêt cumulé du planning actif : {stop if stop is not None else '—'} min · Capacité : {machine['capacity']} unités")
                 with st.expander('Calendrier et caractéristiques'):
                     st.caption(f"Coefficient de vitesse : {machine['speed']}")
                     st.dataframe(pd.DataFrame([{'Début (min)': w['start'], 'Fin (min)': w['end']} for w in machine['calendar']]),
                                  hide_index=True, width='stretch')
-    st.caption('L’état occupé est déduit du planning. Aucune maintenance n’est inventée.')
+    st.caption('L’état occupé est déduit du planning. ')
     workflow_next('Machines')
 
 
-def molds() -> None:
+def molds(*, embedded=False) -> None:
     molds = api('GET', '/molds')
     current = api('GET', '/schedules/current', optional=True)
-    if page_header('Moules', 'Compatibilités, quantités et affectations au planning appliqué.',
+    if not embedded and page_header('Moules', 'Compatibilités, quantités et affectations au planning actif.',
                    action_label='Actualiser', action_icon=':material/refresh:', action_key='refresh-molds'):
         st.rerun()
     available = sum(m['state'] == 'AVAILABLE' for m in molds)
     values = [
-        ('Total', len(molds), '◇', 'Références de moules'),
-        ('Disponibles', available, '✓', 'État backend'),
-        ('Indisponibles', len(molds) - available, '!', 'État backend'),
+        ('Total', len(molds), '◇', 'Moules enregistrés'),
+        ('Disponibles', available, '✓', 'État actuel'),
+        ('Indisponibles', len(molds) - available, '!', 'État actuel'),
         ('Exemplaires', sum(m['quantity'] for m in molds), '▤', 'Quantité déclarée'),
     ]
     columns = st.columns(4)
@@ -111,27 +111,27 @@ def molds() -> None:
 
 
 def csv_import() -> None:
-    st.caption('CSV UTF-8, colonnes exactes, 2 Mo maximum. Le backend valide et enregistre les commandes.')
+    st.caption('CSV UTF-8, colonnes exactes, 2 Mo maximum. Les ordres sont vérifiés avant leur ajout.')
     example = 'id,product_id,quantity,received,deadline,priority\nCSV-03,P1,40,120,450,5\n'
-    st.download_button('Télécharger le modèle CSV', example.encode('utf-8-sig'), 'modele-ordres.csv', 'text/csv')
+    st.download_button('Télécharger un exemple CSV', example.encode('utf-8-sig'), 'modele-ordres.csv', 'text/csv')
     uploaded = st.file_uploader('Fichier de commandes', type=['csv'])
     confirmed = st.checkbox('Je confirme l’import des commandes de ce fichier',
                             key='confirm-orders-csv', disabled=uploaded is None)
     if st.button('Confirmer et importer les commandes', type='primary',
                   disabled=uploaded is None or not confirmed, icon=':material/upload_file:'):
         result = api('POST', '/orders/import', files={'file': (uploaded.name, uploaded.getvalue(), 'text/csv')})
-        st.session_state['orders-section'] = 'Tous les ordres'
+        st.session_state['orders-imported'] = True
         from dashboard.components.design import flash
-        flash(f"Import terminé : {result['orders']} ordres en base. Générez une proposition à jour.")
+        flash(f"Import terminé : {result['orders']} ordres enregistrés. Générez une proposition à jour.")
         st.rerun()
 
 
-def orders() -> None:
+def orders(*, embedded=False) -> None:
     orders = api('GET', '/orders')
     products = api('GET', '/products')
     twin = api('GET', '/twin')
     current = api('GET', '/schedules/current', optional=True)
-    if page_header('Ordres de production', 'Suivez les engagements clients et préparez les prochains lots.',
+    if not embedded and page_header('Ordres de production', 'Suivez les engagements clients et préparez les prochains lots.',
                    action_label='Ajouter un ordre', action_icon=':material/add:', action_key='header-add-order'):
         st.session_state['orders-section'] = 'Ajouter un ordre'
         st.rerun()
@@ -143,7 +143,7 @@ def orders() -> None:
     summary = [
         ('Total', len(orders), '▤', 'Ordres enregistrés'),
         ('En cours', sum(order['status'] == 'IN_PROGRESS' for order in orders), '↻', 'Statut actuel'),
-        ('En retard', late_value, '⌛', 'D’après le plan appliqué' if current else 'Aucun plan appliqué'),
+        ('En retard', late_value, '⌛', 'D’après le planning actif' if current else 'Aucun planning actif'),
         ('Priorité élevée', high_priority, '!', f'Seuil : ≥ {HIGH_PRIORITY_THRESHOLD}/10'),
     ]
     columns = st.columns(4)
@@ -152,6 +152,8 @@ def orders() -> None:
             metric_card(*args)
 
     views = ['Tous les ordres', 'Ajouter un ordre', 'Import CSV', 'Produits']
+    if st.session_state.pop('orders-imported', False):
+        st.session_state['orders-section'] = 'Tous les ordres'
     selected_view = st.radio('Vue des ordres', views, horizontal=True, key='orders-section',
                              label_visibility='collapsed')
     if selected_view == 'Tous les ordres':
@@ -166,17 +168,18 @@ def orders() -> None:
         display_frame = frame.copy()
         if not display_frame.empty:
             display_frame['Priorité'] = display_frame['Priorité'].map(priority_display)
-        st.caption(f'{len(frame)} ordre(s) affiché(s) · retards estimés selon le plan appliqué')
+        st.caption(f'{len(frame)} ordre(s) affiché(s) · retards estimés selon le planning actif')
         if frame.empty:
             empty_state('Aucun ordre ne correspond aux filtres.')
         else:
             st.dataframe(styled_statuses(display_frame, 'Statut', 'Priorité'), hide_index=True, width='stretch',
                          column_config={'Retard prévu (min)': st.column_config.NumberColumn(format='%d min')})
-        with st.expander('Modification des ordres existants'):
-            st.info('La modification reste indisponible dans l’API actuelle ; les ordres existants sont en lecture seule.')
+        if not embedded:
+            with st.expander('Modification des ordres existants'):
+                st.info('La modification reste indisponible dans l’API actuelle ; les ordres existants sont en lecture seule.')
     elif selected_view == 'Ajouter un ordre':
         with panel():
-            st.caption('Ajoutez un seul ordre. Le formulaire passe par la même validation backend que l’import CSV.')
+            st.caption('Ajoutez un seul ordre. Vérifiez la quantité et la date de livraison.')
             with st.form('add-order'):
                 a, b = st.columns(2)
                 identifier = a.text_input('Identifiant unique', placeholder='OP-CLIENT-013')
@@ -209,5 +212,12 @@ def orders() -> None:
             section_title('Catalogue produits')
             st.dataframe(pd.DataFrame([{'Produit': p['id'], 'Nom': p['name'], 'Moule': p['mold_id'],
                                         'Machines': ', '.join(p['machines']), 'Cycle (min/unité)': p['minutes_per_unit'],
-                                        'Setup (min)': p['setup']} for p in products]), hide_index=True, width='stretch')
+                                        'Préparation (min)': p['setup']} for p in products]), hide_index=True, width='stretch')
     workflow_next('Ordres de production')
+
+
+def catalog():
+    page_header("Ordres et ressources", "Préparez les ordres et vérifiez les machines et les moules disponibles.")
+    for tab, render in zip(st.tabs(["Ordres", "Machines", "Moules"]), (orders, machines, molds)):
+        with tab:
+            render(embedded=True)

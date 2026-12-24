@@ -135,7 +135,7 @@ def _plot_metric(rows, machine_ids):
             figure.add_trace(go.Scatter(x=times, y=values, name=name, mode='lines+markers',
                 line=dict(color=color, dash=dash), marker=dict(color=markers, size=6)))
             if any(v is not None for v in averages):
-                figure.add_trace(go.Scatter(x=times, y=averages, name=name+' EWMA', mode='lines',
+                figure.add_trace(go.Scatter(x=times, y=averages, name=name+' · moyenne pondérée', mode='lines',
                     line=dict(color=color, width=1, dash='dot'), visible='legendonly'))
     if not figure.data:
         st.info('Aucune valeur pour cet indicateur. Changez d’indicateur ou de filtre.')
@@ -147,7 +147,7 @@ def _plot_metric(rows, machine_ids):
     figure.update_yaxes(title=f'{metric} ({unit})')
     st.plotly_chart(style_figure(figure, 380), width='stretch', key='sensor-'+field)
     if any(t.visible == 'legendonly' for t in figure.data):
-        st.caption('Cliquez sur une série EWMA dans la légende pour afficher sa moyenne mobile pondérée.')
+        st.caption('Cliquez sur une moyenne pondérée dans la légende pour afficher sa moyenne mobile pondérée.')
 
 
 def _snapshot() -> tuple[dict, dict]:
@@ -186,7 +186,7 @@ def _comparison(samples, states):
         heading + '</tr></thead><tbody>' + body + '</tbody></table></div>')
 
 
-def _machine_panel(status, mqtt):
+def _machine_panel(status, mqtt, *, simple=False):
     machines = status.get('wokwi_machines', [])
     fallback = mqtt.get('fallback_active', False)
     source = 'Générateur local' if fallback else 'Wokwi direct'
@@ -211,22 +211,23 @@ def _machine_panel(status, mqtt):
             state = 'Alerte' if item['status']=='ATTENTION' else 'Panne'
         states[machine] = state
     connection = 'connecté' if mqtt.get('connected') else 'déconnecté'
-    st.markdown(f"**{source}** · MQTT {connection} · relevé à {datetime.now():%H:%M:%S}")
+    if not simple:
+        st.markdown(f"**{source}** · MQTT {connection} · relevé à {datetime.now():%H:%M:%S}")
     if fallback:
         st.caption('Wokwi en attente. Les valeurs ci-dessous sont simulées localement.')
     if any(samples.values()):
         _comparison(samples, states)
         st.caption('— Donnée non fournie ou signal périmé. La cadence est distincte du nombre de pièces finies.')
     else:
-        st.info('Aucun signal récent. Consultez les dernières mesures enregistrées ci-dessous.')
+        st.info('Aucun signal récent. Vérifiez la connexion dans Paramètres.')
     error = mqtt.get('last_ignored_reason') or mqtt.get('last_rejection_reason') or mqtt.get('last_error')
-    if error:
+    if error and not simple:
         st.caption(f'Dernier diagnostic MQTT · {error}')
 
 
-@st.fragment(run_every=f'{UI_REFRESH_SECONDS:g}s')
-def _live_machines():
-    _machine_panel(*_snapshot())
+@st.fragment(run_every=UI_REFRESH_SECONDS)
+def _live_machines(simple=False):
+    _machine_panel(*_snapshot(), simple=simple)
 
 
 def _filter_readings(rows, source, machine, minutes):
@@ -250,7 +251,19 @@ def sensors() -> None:
         _live_machines()
     else:
         _machine_panel(status, mqtt)
-    readings = api('GET','/telemetry/readings',params={'limit':10000})
+    windows = {"3 minutes": 3, "1 minute": 1, "10 minutes": 10, "1 heure": 60, "Tout": None}
+    minutes = windows[st.session_state.get("telemetry-window-filter", "3 minutes")]
+    params = {"limit": 1000 if minutes is None else min(10000, 4 * (minutes * 60 + 1))}
+    if minutes:
+        params["minutes"] = minutes
+    else:
+        chunk = st.number_input("Lot de 1 000 mesures", min_value=1, value=1, key="history-lot")
+        params["offset"] = (chunk-1)*1000
+    for option, field in (("telemetry-source-filter", "source"), ("telemetry-machine-filter", "machine_id")):
+        selected = st.session_state.get(option, "Toutes")
+        if selected != "Toutes":
+            params[field] = selected
+    readings = api("GET", "/telemetry/readings", params=params)
     for sample in readings:
         # Older captures predate the amplitude field. Derive it from all three axes for display.
         axes = [sample.get(f'acceleration_{axis}_m_s2') for axis in 'xyz']
@@ -259,7 +272,7 @@ def sensors() -> None:
             sample['accel_amplitude'] = (x*x + y*y + (z-9.81)**2)**.5
     alerts = api('GET','/telemetry/alerts')
     linked = sum(bool(a.get('event_id')) for a in alerts)
-    st.caption(f"Historique chargé à {datetime.now():%H:%M:%S} · {len(readings)} mesures · "
+    st.caption(f"Fenêtre chargée à {datetime.now():%H:%M:%S} · {len(readings)} mesures · "
                f"{len(alerts)} alertes · {linked} événements liés. Cliquez sur Actualiser pour le mettre à jour.")
     with st.expander('Détail des sources et dernières mesures Wokwi enregistrées'):
         st.write(source_summary(status))
@@ -270,7 +283,7 @@ def sensors() -> None:
         else:
             st.caption('Aucune mesure Wokwi dans cet historique.')
     measures, acquisition, review, upload_tab = st.tabs(
-        ['Mesures et EWMA', 'Acquisition et simulation', 'Alertes et politique', 'Import JSON'])
+        ['Mesures et tendances', 'Acquisition et simulation', 'Alertes et politique', 'Import JSON'])
     with acquisition,panel():
         machine = st.selectbox('Machine à simuler',[m['id'] for m in twin['machines']],key='sensor-machine')
         st.subheader('Générer une séquence de mesures')
@@ -287,15 +300,16 @@ def sensors() -> None:
             seed = b.number_input('Graine reproductible',min_value=0,max_value=1000000,value=42)
             mode = st.radio('Politique de création des événements',['REVIEW','AUTO_STOP'],
                 format_func=lambda x:'Examiner chaque alerte avant de créer un événement' if x=='REVIEW' else 'Créer les événements d’arrêt impactant le planning uniquement',
-                help='Les dérives thermiques demandent toujours une confirmation. Aucun mode n’accepte automatiquement un planning.')
-            with st.expander('Référence EWMA et durées estimées'):
-                st.caption('Référence fictive, non calibrée sur une usine. Les paramètres sont conservés par machine/source pour ne pas réinitialiser l’historique silencieusement.')
+                help='La validation des plannings dépend du mode configuré sur le serveur.')
+            with st.expander('Seuils de détection et durées estimées'):
+                st.caption('La moyenne mobile pondérée (EWMA) donne plus de poids aux mesures récentes.')
+                st.caption('Valeur fictive, non calibrée sur une usine. Les paramètres sont conservés par machine/source pour ne pas réinitialiser l’historique silencieusement.')
                 if existing:
                     st.caption('Flux existant : paramètres verrouillés pour préserver la continuité de détection.')
                 a,b,c = st.columns(3)
                 target = a.number_input('Cible température (°C)',min_value=-50.,max_value=400.,value=float(config['target_temperature']),disabled=bool(existing))
-                sigma = b.number_input('Écart-type de référence',min_value=.01,max_value=100.,value=float(config['baseline_sigma']),disabled=bool(existing))
-                alpha = c.number_input('Coefficient EWMA λ',min_value=.01,max_value=1.,value=float(config['alpha']),disabled=bool(existing))
+                sigma = b.number_input('Écart-type habituel',min_value=.01,max_value=100.,value=float(config['baseline_sigma']),disabled=bool(existing))
+                alpha = c.number_input('Coefficient EWMA λ',help='Poids des dernières mesures dans la moyenne mobile.',min_value=.01,max_value=1.,value=float(config['alpha']),disabled=bool(existing))
                 limit_sigma = a.number_input('Largeur des limites (σ)',min_value=1.,max_value=6.,value=float(config['limit_sigma']),disabled=bool(existing))
                 warmup = b.number_input('Mesures de chauffe',min_value=2,max_value=100,value=config['warmup'],disabled=bool(existing))
                 consecutive = c.number_input('Dépassements consécutifs',min_value=1,max_value=20,value=config['consecutive'],disabled=bool(existing))
@@ -309,12 +323,14 @@ def sensors() -> None:
                                'limit_sigma':limit_sigma,'warmup':warmup,'consecutive':consecutive,
                                'temperature_limit':temperature_limit,'stop_minutes':stop_minutes,'precaution_minutes':precaution_minutes})
             result = api('POST','/telemetry/simulate',json=payload)
-            flash(f"{result['created']} mesures stockées, {len(result['alerts'])} alerte(s). Aucun planning appliqué automatiquement.")
+            decision = ("Planning appliqué automatiquement." if result.get("applied_plan_changed")
+                        else "Planning actif inchangé.")
+            flash(f"{result['created']} mesures stockées, {len(result['alerts'])} alerte(s). {decision}")
             st.rerun()
     with measures:
         if not readings:
             empty_state('Aucune mesure enregistrée.','Wokwi, les séquences simulées et les imports apparaîtront ici pour les quatre machines.')
-        else:
+        if readings or 'telemetry-source-filter' in st.session_state:
             st.subheader('Filtres des mesures et graphiques')
             f_source, f_machine, f_window = st.columns([1, 1, 1.2])
             source_options = ['WOKWI', 'GENERATOR', 'IMPORTED', 'SIMULATED', 'Toutes']
@@ -331,7 +347,7 @@ def sensors() -> None:
                 help='WOKWI inclut le direct et les captures du connecteur identifiées par wokwi-.')
             machine_options = ['Toutes'] + [m['id'] for m in twin['machines']]
             selected_machine = f_machine.selectbox('Machine', machine_options, index=0, key='telemetry-machine-filter')
-            window_options = {'3 minutes': 3, '1 minute': 1, '10 minutes': 10, '1 heure': 60, 'Tout': None}
+            window_options = windows
             selected_window = f_window.selectbox('Fenêtre de temps', list(window_options), index=0,
                                                  key='telemetry-window-filter')
             filtered = _filter_readings(readings, selected_source, selected_machine, window_options[selected_window])

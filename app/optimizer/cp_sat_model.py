@@ -8,10 +8,10 @@ from app.schemas.domain import Factory, Plan, SolveRequest, production_duration
 from app.optimizer.resources import blocked, eligible, frozen_tasks, make_task
 
 
-def solve_cp_sat(factory: Factory, request: SolveRequest, previous: Plan | None = None) -> Plan:
+def solve_cp_sat(factory: Factory, request: SolveRequest, previous: Plan | None = None, *, excluded=()) -> Plan:
     """Isoler les DLL natives : un plantage ne doit pas arreter le backend FastAPI."""
     started = perf_counter()
-    payload = dict(factory=factory.model_dump(mode='json'),request=request.model_dump(mode='json'),
+    payload = dict(excluded=excluded, factory=factory.model_dump(mode='json'),request=request.model_dump(mode='json'),
                    previous=previous.model_dump(mode='json') if previous else None)
     try:
         child = subprocess.run([sys.executable,'-m','app.optimizer.worker'],
@@ -32,7 +32,7 @@ def solve_cp_sat(factory: Factory, request: SolveRequest, previous: Plan | None 
 
 
 def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None = None,
-                  *, deterministic_limit: float | None = None) -> Plan:
+                  *, deterministic_limit: float | None = None, excluded=()) -> Plan:
     from ortools.sat.python import cp_model
     started = perf_counter()
     model = cp_model.CpModel()
@@ -64,7 +64,7 @@ def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None
             continue
         model.add(s >= max(factory.now, order.received))
         presences = []
-        for mid in eligible(factory, op):
+        for mid in eligible(factory, op, request.excluded_machines):
             presence = model.new_bool_var(f"use_{op.id}_{mid}")
             duration = production_duration(factory, op, mid)
             interval = model.new_optional_interval_var(s, duration, e, presence, f"op_{op.id}_{mid}")
@@ -100,6 +100,20 @@ def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None
                        for a, b in blocked(factory, "mold", mold.id)]
         fresh = fresh_molds[mold.id]
         model.add_cumulative(fresh+unavailable, [1]*len(fresh)+[mold.quantity]*len(unavailable), mold.quantity)
+    # A new proposal must change a real assignment or start time.
+    for index, schedule in enumerate(excluded):
+        differences = []
+        for op_id, machine, minute in schedule:
+            if op_id in frozen:
+                continue
+            chosen = choices.get((op_id, machine))
+            if chosen is None:
+                break  # This assignment is already impossible.
+            shifted = model.new_bool_var(f"shift_{index}_{op_id}")
+            model.add(starts[op_id] != minute).only_enforce_if(shifted)
+            differences.extend([chosen.Not(), shifted])
+        else:
+            model.add_bool_or(differences)  # Empty when all operations are frozen.
     makespan = model.new_int_var(0, horizon, "makespan")
     model.add_max_equality(makespan, list(ends.values()) or [0])
     model.minimize(sum(terms) + request.weights.makespan * makespan)
@@ -120,7 +134,7 @@ def _solve_native(factory: Factory, request: SolveRequest, previous: Plan | None
     tasks = list(frozen.values())
     for op in factory.operations:
         if op.id not in frozen:
-            mid = next(mid for mid in eligible(factory, op) if solver.value(choices[op.id, mid]))
+            mid = next(mid for mid in eligible(factory, op, request.excluded_machines) if solver.value(choices[op.id, mid]))
             tasks.append(make_task(factory, op, mid, solver.value(starts[op.id])))
     result.tasks = sorted(tasks, key=lambda t: (t.start, t.operation_id))
     result.objective = solver.objective_value

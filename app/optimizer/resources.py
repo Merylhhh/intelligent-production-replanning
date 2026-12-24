@@ -34,11 +34,11 @@ def blocked(factory: Factory, kind: str, key: str) -> list[tuple[int, int]]:
     return merge(windows)
 
 
-def eligible(factory: Factory, op: Operation) -> list[str]:
+def eligible(factory: Factory, op: Operation, excluded=()) -> list[str]:
     order = next(o for o in factory.orders if o.id == op.order_id)
     product = next(p for p in factory.products if p.id == order.product_id)
     mold = next(m for m in factory.molds if m.id == product.mold_id)
-    return sorted(m.id for m in factory.machines if m.id in product.machines
+    return sorted(m.id for m in factory.machines if m.id not in excluded and m.id in product.machines
                   and m.id in mold.machines and order.quantity <= m.capacity)
 
 
@@ -53,7 +53,8 @@ def frozen_tasks(factory: Factory, previous: Plan | None) -> list[Task]:
         if task.end <= factory.now:
             frozen.append(task.model_copy(deep=True))
         elif task.start < factory.now:
-            stops = merge(blocked(factory, "machine", task.machine_id)
+            elapsed = [(w.start, min(w.end, factory.now)) for w in task.pauses if w.start < factory.now]
+            stops = merge(elapsed + blocked(factory, "machine", task.machine_id)
                           + blocked(factory, "mold", task.mold_id))
             cursor = task.start
             remaining = task.duration

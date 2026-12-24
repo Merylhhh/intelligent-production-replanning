@@ -143,12 +143,12 @@ def recover_partial_stops(session):
             AlertRow.payload['active'].as_boolean().is_(True),
             AlertRow.policy['status'].as_string()=='ALREADY_COVERED')):
         config = MonitorConfig.model_validate(alert.payload['monitor_config'])
-        policy = service._policy(alert.payload, config, allow_sensor_stop_chain=True)
+        policy = service._policy(alert.payload, config)
         if policy['status'] in {'READY', 'NO_IMPACT', 'REVIEW_REQUIRED'}:
             service._create_event(alert, policy, automatic=True)
 
 
-def start():
+def start(*, supervise_mqtt=True):
     stop = threading.Event()
 
     def run():
@@ -156,7 +156,7 @@ def start():
         reconciled = False
         check_at = 0.
         while not stop.wait(.75):
-            if time.monotonic() >= check_at:
+            if supervise_mqtt and time.monotonic() >= check_at:
                 check_at = time.monotonic()+5
                 try:
                     listener.supervise()

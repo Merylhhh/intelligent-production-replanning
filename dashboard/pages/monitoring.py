@@ -37,7 +37,7 @@ def event_form(twin: dict) -> None:
             return
         result = api('POST','/events',json=payload)
         st.session_state['event'] = result['id']
-        flash(f"Événement enregistré. {len(result.get('affected_operations',[]))} opération(s) impactée(s). Ouvrez Replanification intelligente.")
+        flash(f"Événement enregistré. {len(result.get('affected_operations',[]))} opération(s) impactée(s). Ouvrez Replanification.")
         st.rerun()
 
 
@@ -46,7 +46,7 @@ def monitoring() -> None:
                             action_label='Analyser la surveillance', action_icon=':material/monitor_heart:',
                             action_key='header-run-monitoring')
     twin = api('GET','/twin')
-    alerts = api('GET','/alerts')
+    alerts = [a for a in api('GET','/alerts') if a.get('active', True)]
     events = api('GET','/events')
     if analyze:
         result = api('POST', '/monitoring/run', json=dict(
@@ -106,3 +106,127 @@ def monitoring() -> None:
         else:
             empty_state('Aucun événement enregistré.')
     workflow_next('Surveillance et événements')
+
+
+def active_alerts():
+    return api("GET", "/alerts", params={"active": True})
+
+
+def reason(alert):
+    messages = {"MACHINE_DOWN": "Arrêt déclaré par l’opérateur.", "SENSOR_STOP": "La machine est à l’arrêt.",
+                "SENSOR_VIBRATION": "Les vibrations dépassent le seuil.",
+                "SENSOR_CURRENT_HIGH": "Le courant est trop élevé.", "SENSOR_CURRENT_LOW": "Le courant est trop faible.",
+                "SENSOR_ACCELERATION": "L’accélération dépasse le seuil.",
+                "SENSOR_LOW_PRODUCTION": "La cadence est trop faible.",
+                "EWMA_TEMPERATURE": "La température s’écarte de la normale.",
+                "SENSOR_TEMPERATURE": "La température dépasse le seuil."}
+    return messages.get(alert["type"], "Une anomalie a été détectée.")
+
+
+def machine_card(item, alert):
+    from dashboard.pages.sensors import _reading_status
+    sample = item["sample"]
+    status = item["status"]
+    detail = reason(alert) if alert else ""
+    if sample and not alert:
+        level, message = _reading_status(sample)
+        if level != "🟢 Normal":
+            status, detail = "ATTENTION", message.capitalize() + "."
+    color, title = {"NORMAL": ("green", "Normal"), "ATTENTION": ("orange", "Attention"),
+                    "DOWN": ("red", "En panne"), "NO_DATA": ("gray", "Pas de données")}[status]
+    with panel():
+        st.markdown(f"**{item['machine_id']}**  :{color}-badge[{title}]")
+        for name, key, unit in (("Température", "temperature_c", "°C"),
+                                ("Vibration", "vibration_mm_s", "mm/s"), ("Courant", "current_a", "A")):
+            value = sample.get(key)
+            number = f"{value:.1f} {unit}".replace(".", ",") if value is not None else "—"
+            st.markdown(f"{name}  **{number}**")
+        if detail:
+            st.caption(detail)
+
+
+def curves(rows, now):
+    import plotly.graph_objects as go
+    from dashboard.pages.sensors import TEMP_LIMIT, VIBRATION_LIMIT, CURRENT_HIGH, CURRENT_LOW
+    from dashboard.components.charts import style_figure
+    from dashboard.components.design import COLORS
+    series = [("Température (°C)", "temperature_c", [TEMP_LIMIT]),
+              ("Vibration (mm/s)", "vibration_mm_s", [VIBRATION_LIMIT]),
+              ("Courant (A)", "current_a", [CURRENT_LOW, CURRENT_HIGH])]
+    for col, (title, field, limits) in zip(st.columns(3), series):
+        with col:
+            st.markdown("**" + title + "**")
+            fig = go.Figure(go.Scatter(x=[r["at"] for r in rows], y=[r[field] for r in rows],
+                            mode="lines+markers", marker_size=3, line_color=COLORS["purple"]))
+            for limit in limits:
+                fig.add_hline(y=limit, line_color=COLORS["red"], line_dash="dot", annotation_text=f"{limit:g}")
+            fig.update_xaxes(type="date", tickformat="%H:%M:%S", nticks=4)
+            if now:
+                end = pd.Timestamp(now)
+                fig.update_xaxes(range=[end-pd.Timedelta(180, unit="s"), end])
+            fig.update_yaxes(rangemode="tozero")
+            st.plotly_chart(style_figure(fig, 220), width="stretch", key="live-"+field)
+
+
+@st.fragment(run_every=2)
+def live_panel(ids):
+    from dashboard.components.design import workflow_switch
+    machine = st.session_state.get("live-machine", ids[0])
+    data = api("GET", "/telemetry/live", params={"machine_id": machine})
+    ages = [m["age"] for m in data["machines"] if m["age"] is not None]
+    age = min(ages, default=None)
+    if age is not None and age <= data["stale"]:
+        st.success(f"Capteurs connectés, dernière mesure il y a {age} s")
+    else:
+        silence = "Aucune mesure reçue" if age is None else f"Aucune mesure depuis {age // 60} min {age % 60} s"
+        cause = "Vérifiez que la simulation est lancée." if data["connected"] else "La connexion au serveur de mesures est interrompue."
+        st.error(f"{silence}. {cause}")
+    alerts = {a["resource_id"]: a for a in data["alerts"]}
+    for col, item in zip(st.columns(len(ids)), data["machines"]):
+        with col:
+            machine_card(item, alerts.get(item["machine_id"]))
+    left, right = st.columns([3, 1])
+    left.subheader("Trois dernières minutes")
+    left.caption("Les pointillés rouges indiquent les seuils d’alerte.")
+    right.selectbox("Machine à suivre", ids, key="live-machine")
+    curves(data["readings"], data.get("now"))
+    st.subheader("Alertes actives")
+    st.caption("Aucune alerte en cours." if not alerts else "Une seule ligne par machine concernée.")
+    for machine, alert in alerts.items():
+        a, b = st.columns([4, 1])
+        a.warning(machine + " · " + reason(alert))
+        if alert.get("event_id"):
+            if b.button("Replanifier", key="review-"+alert["id"]):
+                st.session_state["event"] = alert["event_id"]
+                workflow_switch("reoptimization")
+        elif alert.get("policy", {}).get("status") in {"READY", "REVIEW_REQUIRED", "NO_IMPACT"}:
+            with st.expander("Examiner l’alerte de " + machine):
+                alert_policy(alert, "live-"+alert["id"], expert=False)
+
+
+def live():
+    from dashboard.components.design import workflow_switch
+    page_header("Surveillance", "Suivez les machines en direct ou signalez un arrêt.")
+    twin = api("GET", "/twin")
+    live_panel([m["id"] for m in twin["machines"]])
+    disabled = not twin.get("applied_version_id") or twin.get("applied_plan_stale")
+    if disabled:
+        st.info("Validez un planning à jour avant de déclarer une panne manuellement.")
+    with st.form("report-failure"):
+        left, right = st.columns(2)
+        machine = left.selectbox("Machine en panne", [m["id"] for m in twin["machines"]])
+        duration = right.number_input("Durée prévue (min)", min_value=1, value=120)
+        submit = st.form_submit_button("Déclarer une panne", type="primary", disabled=disabled)
+    if submit:
+        if twin["now"] + duration > twin["horizon"]:
+            st.error("La durée dépasse la période de production.")
+            return
+        event = api("POST", "/events", json=dict(type="MACHINE_DOWN", resource_id=machine,
+                                                time=twin["now"], duration=duration))
+        st.session_state["event"] = event["id"]
+        with st.spinner("Calcul du nouveau planning…"):
+            from dashboard.pages.planning import generate_plan
+            path = f"/events/{event['id']}/replan"
+            generate_plan(path)
+            api("POST", path, json={"method": "CP-SAT", "seconds": 5, "mode": "ASSISTED"})
+        workflow_switch("reoptimization")

@@ -85,7 +85,6 @@ def extend_active(repo, rows):
                 from app.services.telemetry_service import TelemetryService
                 service = TelemetryService(repo.session)
                 config = MonitorConfig.model_validate(alert.payload["monitor_config"])
-                policy = service._policy({**alert.payload, "time":factory.now}, config,
-                                         allow_sensor_stop_chain=True)
+                policy = service._policy({**alert.payload, "time":factory.now}, config)
                 if policy["status"] in {"READY", "REVIEW_REQUIRED", "NO_IMPACT"}:
                     service._create_event(alert, policy, automatic=True)

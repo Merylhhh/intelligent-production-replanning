@@ -111,3 +111,5 @@ h3 { font-size: 1.03rem !important; font-weight: 700 !important; }
 
 @media (max-width: 900px) { .block-container { padding: .75rem 1rem 1.75rem; } }
 @media (max-width: 640px) { .ipr-page-title-text { font-size: 1.3rem; } .ipr-kpi { min-height: 100px; padding: 13px; } }
+
+button[kind="primary"] p, button[kind="primaryFormSubmit"] p { color: #FFFFFF !important; }

@@ -43,7 +43,7 @@ class UIBackend:
         self.calls.append((method,path,kwargs))
         if method=='GET':
             twin = self.factory.model_dump(mode='json')
-            twin.update(applied_plan_stale=bool(self.current),completed_operations=[],running_operations=[],pending_operations=[],
+            twin.update(applied_plan_stale=bool(self.current and self.current.get("stale")),completed_operations=[],running_operations=[],pending_operations=[],
                         applied_version_id=self.current['id'] if self.current else None)
             responses = {'/twin':twin,'/schedules/current':self.current,'/orders':twin['orders'],
                 '/machines':twin['machines'],'/molds':twin['molds'],'/products':twin['products'],
@@ -53,7 +53,12 @@ class UIBackend:
                 '/telemetry/status':{'source_counts':{},'streams':[],'hardware_connected':False},
                 '/health/mqtt':{'connected':False,'messages_received':0,'messages_recorded':0,
                     'messages_ignored':0,'ignored_reasons':{},'last_ignored_reason':None},
+                '/telemetry/live':{'connected':True, 'stale':5, 'alerts':[], 'readings':[],
+                    'machines':[dict(machine_id=m['id'],status='NO_DATA',age=None,sample={}) for m in twin['machines']]},
                 '/telemetry/readings':[],'/telemetry/alerts':[]}
+            if path == "/history/day":
+                return dict(versions=self.history,events=self.events,decisions=[],machines=[],orders=[],runs=[],trace=[],
+                            readings=[],alerts=[],counts=dict(alerts=0,readings=0,trace=0),page_size=200)
             if path.endswith('/recommendation'):
                 return dict(dqn=dict(method='ATC', version='dqn-preview', scores={'EDD':-4.,'ATC':-1.,'CP-SAT':-2.}))
             if path=='/schedules/compare':
@@ -77,6 +82,7 @@ class UIBackend:
             return {'unfinished':0,'mean_delay':0.,'trace':[{'time':0,'type':'START'}]}
         if path=='/schedules/generate' or path.endswith('/replan'):
             result = deepcopy(self.history[1])
+            result['parent_id'] = self.current['id'] if self.current else None
             result['plan']['method'] = kwargs['json']['method']
             return result
         raise AssertionError((method,path,kwargs))
@@ -104,7 +110,7 @@ show_flash()
 
 
 @pytest.mark.parametrize('module,function',[
-    ('overview','overview'),('resources','machines'),('resources','molds'),('resources','orders'),
+    ('resources','catalog'),('monitoring','live'),('overview','overview'),('resources','machines'),('resources','molds'),('resources','orders'),
     ('monitoring','monitoring'),('planning','initial_planning'),('planning','reoptimization'),
     ('planning','validation'),('planning','algorithms'),('history','history_exports'),('settings','settings'),('sensors','sensors')])
 def test_all_pages_render(ui_backend,module,function):
@@ -162,11 +168,13 @@ def test_event_form_preserves_contract(ui_backend):
 
 
 def test_initial_planning_calls_backend(ui_backend):
+    ui_backend.events = []
+    ui_backend.current = None
     page = page_test('planning','initial_planning')
-    next(x for x in page.button if x.label=='Générer une proposition').click().run()
+    next(x for x in page.button if x.label=='Générer le planning').click().run()
     assert not page.exception
     payload = next(c for c in ui_backend.calls if c[:2]==('POST','/schedules/generate'))[2]['json']
-    assert payload['method']=='EDD'
+    assert payload['method']=='CP-SAT' and payload['seconds']==5
     assert payload['weights']['tardiness']==100
 
 
@@ -174,7 +182,7 @@ def test_initial_planning_calls_backend(ui_backend):
 def test_decision_buttons_use_real_contract(ui_backend,button,suffix):
     page = page_test('planning','validation')
     page = next(x for x in page.radio if x.label=='Décision').set_value(button).run()
-    page = next(x for x in page.checkbox if x.label==f"Je confirme : {button.lower()} cette version").check().run()
+    page = next(x for x in page.checkbox if x.label==f"Je confirme mon choix · {button}").check().run()
     next(x for x in page.button if x.label=='Confirmer la décision').click().run()
     assert not page.exception
     assert any(c[:2]==('POST',f'/schedules/proposal-002/{suffix}') for c in ui_backend.calls)
@@ -217,7 +225,7 @@ def test_initial_empty_state_does_not_invent_a_schedule(ui_backend):
     ui_backend.alerts = []
     page = page_test('overview','overview')
     assert not page.exception
-    assert any('Aucun planning appliqué' in item.value for item in page.markdown)
+    assert any('Aucun planning actif' in item.value for item in page.markdown)
     assert all(method=='GET' for method,_,_ in ui_backend.calls)
 
 
@@ -227,7 +235,7 @@ def test_replanning_button_keeps_event_endpoint(ui_backend):
         dqn=dict(method='CP-SAT', version='dqn-test', scores={'EDD':-19.,'ATC':-16.,'CP-SAT':-12.}),
         ppo=dict(method='ATC', version='ppo-test', probabilities={'EDD':.1,'ATC':.7,'CP-SAT':.2}),
         scores={'EDD':-14.,'ATC':-16.,'CP-SAT':-15.})
-    page = page_test('planning','reoptimization')
+    page = page_test('planning','expert_replanning')
     assert any('RL expérimental' in item.label for item in page.expander)
     assert any(item.label == 'Double DQN' and item.value == 'CP-SAT' for item in page.metric)
     assert any(item.label == 'PPO' and item.value == 'ATC' for item in page.metric)
@@ -334,7 +342,7 @@ def test_sensor_page_requests_readings_for_all_machines_and_sources(ui_backend):
     page=page_test('sensors','sensors')
     assert not page.exception,[e.message for e in page.exception]
     request=next(call for call in ui_backend.calls if call[:2]==('GET','/telemetry/readings'))
-    assert request[2]['params']=={'limit':10000}
+    assert request[2]['params']=={'limit':724,'minutes':3}
     alerts=next(call for call in ui_backend.calls if call[:2]==('GET','/telemetry/alerts'))
     assert alerts[2]=={}
 
@@ -357,7 +365,7 @@ def test_sensor_page_selects_generator_when_fallback_activates(ui_backend,monkey
 
 def test_assisted_preview_and_manual_control(ui_backend):
     ui_backend.events[0]['analysis']['revision'] = ui_backend.factory.revision
-    page = page_test('planning','reoptimization')
+    page = page_test('planning','expert_replanning')
     assert any('recommandée · ATC' in x.value for x in page.info)
     page.radio(key='rl-mode').set_value('Manuel').run()
     assert not any('recommandée' in x.value for x in page.info)
@@ -440,3 +448,200 @@ def test_generator_table_uses_fresh_samples_and_preserves_missing_counts(ui_back
     table = page.get('html')[0].proto.body
     assert '<td>60,00</td><td>61,00</td><td>62,00</td><td>63,00</td>' in table
     assert 'Pièces finies</th>' + '<td>—</td>'*4 in table
+
+
+def test_review_skips_resolved_and_superseded_versions(ui_backend):
+    ui_backend.history[-1]["state"] = "SUPERSEDED"
+    page = page_test("planning", "validation")
+    assert not page.exception
+    assert not page.selectbox
+    assert not any(b.label == "Confirmer la décision" for b in page.button)
+    page = page_test("planning", "reoptimization")
+    assert not page.exception
+    assert not any(b.label == "Accepter le nouveau planning" for b in page.button)
+
+
+def test_demo_posts_sensor_stop_without_recalculating(ui_backend):
+    ui_backend.current["stale"] = False
+    ui_backend.events = []
+    page = page_test("planning", "reoptimization")
+    assert not page.exception
+    next(b for b in page.button if b.label == "Simuler une panne").click().run()
+    assert not page.exception
+    calls = [(path, kw["json"]) for method, path, kw in ui_backend.calls if method == "POST"]
+    assert len(calls) == 1
+    path, request = calls[0]
+    assert path == "/telemetry/simulate"
+    assert request["policy_mode"] == "AUTO_STOP" and request["scenario"] == "STOP"
+    minute = request["start_time"] + request["count"] // 2
+    assert not any(b.resource_id == request["machine_id"] and b.start <= minute < b.end
+                   for b in ui_backend.factory.blocks)
+
+
+def test_new_decision_requires_confirmation(ui_backend):
+    page = page_test("planning", "reoptimization")
+    assert not page.exception
+    assert next(b for b in page.button if b.label == "Accepter le nouveau planning").disabled
+    page.checkbox[0].check().run()
+    next(b for b in page.button if b.label == "Accepter le nouveau planning").click().run()
+    assert not page.exception
+    assert any(path.endswith("/accept") for method, path, _ in ui_backend.calls if method == "POST")
+
+
+def test_settings_tools_render(ui_backend):
+    page = page_test("settings", "settings")
+    for name in page.selectbox[0].options:
+        page.selectbox[0].select(name).run()
+        assert not page.exception, name
+    assert not any(method == "POST" for method, _, _ in ui_backend.calls)
+
+
+@pytest.mark.parametrize("failure", [None, {"state": "FAILED"}])
+def test_initial_plan_uses_edd_after_solver_failure(ui_backend, monkeypatch, failure):
+    ui_backend.events = []
+    ui_backend.current = None
+    def solve(method, path, **kwargs):
+        if path == "/schedules/generate" and kwargs["json"]["method"] == "CP-SAT":
+            return failure
+        return ui_backend.api(method, path, **kwargs)
+    monkeypatch.setattr("dashboard.pages.planning.api", solve)
+    page = page_test("planning", "initial_planning")
+    next(b for b in page.button if b.label == "Générer le planning").click().run()
+    assert not page.exception
+    assert page.session_state["initial_result"]["plan"]["method"] == "EDD"
+    assert any(b.label == "Accepter ce planning" for b in page.button)
+
+
+def test_dashboard_opens_only_current_proposals(ui_backend):
+    page = page_test("overview", "overview")
+    assert any(b.label == "Voir le nouveau planning" for b in page.button)
+    ui_backend.history[1]["basis_revision"] -= 1
+    page.run()
+    assert not any(b.label == "Voir le nouveau planning" for b in page.button)
+
+
+def test_live_cards_status_and_selection(ui_backend, monkeypatch):
+    import dashboard.pages.monitoring as module
+    original = module.api
+    failed = False
+
+    def api(method, path, **kwargs):
+        data = original(method, path, **kwargs)
+        if path == "/telemetry/live":
+            data["machines"][0].update(age=1, status="DOWN" if failed else "NORMAL",
+                                       sample={"temperature_c": 65, "vibration_mm_s": 2, "current_a": 11})
+            if failed:
+                data["alerts"] = [dict(id="stop", resource_id="M1", type="SENSOR_STOP", event_id="incident")]
+        return data
+
+    monkeypatch.setattr(module, "api", api)
+    page = page_test("monitoring", "live")
+    assert not page.exception
+    assert any(":green-badge[Normal]" in item.value for item in page.markdown)
+    assert len(page.success) == 1 and len(page.get("plotly_chart")) == 3
+    failed = True
+    page.selectbox(key="live-machine").set_value("M2").run()
+    assert any(":red-badge[En panne]" in item.value for item in page.markdown)
+    assert sum(b.label == "Replanifier" for b in page.button) == 1
+    failed = False
+    page.run()
+    assert page.selectbox(key="live-machine").value == "M2"
+    assert any(":green-badge[Normal]" in item.value for item in page.markdown)
+    assert not any(b.label == "Replanifier" for b in page.button)
+    assert not any(path == "/telemetry/readings" for _, path, _ in ui_backend.calls)
+
+
+def test_history_uses_one_day_for_every_section(ui_backend,monkeypatch):
+    from datetime import date
+    import dashboard.pages.history as history
+    original = history.api
+    def history_api(method,path,**kwargs):
+        data = original(method,path,**kwargs)
+        if path == "/history/day" and kwargs["params"]["day"] == "2001-01-01":
+            data.update(versions=[],events=[])
+        return data
+    monkeypatch.setattr(history,"api",history_api)
+    page = page_test("history","history_exports")
+    assert len(page.date_input) == 1 and not page.exception
+    assert len(page.tabs) == 6
+    page.date_input[0].set_value(date(2001,1,1)).run()
+    assert not page.exception and not page.dataframe
+    assert any("Aucune donnée" in i.value for i in page.info)
+    assert ui_backend.calls[-1][2]["params"]["day"] == "2001-01-01"
+
+
+def test_no_acceptance_after_both_solvers_fail(ui_backend, monkeypatch):
+    calls = []
+    def solve(method, path, **kwargs):
+        if path == "/schedules/generate":
+            calls.append(kwargs["json"]["method"])
+            return {"state":"FAILED", "plan":{"status":"INFEASIBLE"}}
+        return ui_backend.api(method,path,**kwargs)
+    monkeypatch.setattr("dashboard.pages.planning.api",solve)
+    page = page_test("planning","initial_planning")
+    next(b for b in page.button if b.label == "Générer un nouveau planning").click().run()
+    assert not page.exception and page.error
+    assert calls == ["CP-SAT", "EDD"]
+    assert not any(b.label == "Accepter ce planning" for b in page.button)
+
+
+@pytest.mark.parametrize("empty", ["orders", "machines"])
+def test_planning_guides_to_resources(ui_backend,empty,monkeypatch):
+    ui_backend.current = None
+    def api(method,path,**kwargs):
+        data = ui_backend.api(method,path,**kwargs)
+        if path == "/twin":
+            data[empty] = []
+        return data
+    monkeypatch.setattr("dashboard.pages.planning.api",api)
+    page = page_test("planning","initial_planning")
+    assert not page.exception and page.warning
+    assert any(b.label == "Ordres et ressources" for b in page.button)
+
+
+def test_history_operator_columns(ui_backend, monkeypatch):
+    original = ui_backend.api
+
+    def with_samples(method, path, **kwargs):
+        data = original(method, path, **kwargs)
+        if path == "/history/day":
+            assert kwargs["params"]["newest"]
+            data["readings"] = [dict(instant="2026-12-24T10:00:00", machine_id="M1",
+                                     running=value, source="WOKWI", fault_label="normal") for value in (True, False)]
+            data["counts"]["readings"] = 2
+        return data
+
+    monkeypatch.setattr("dashboard.pages.history.api", with_samples)
+    page = page_test("history", "history_exports")
+    assert not page.exception
+    frame = page.dataframe[0].value
+    assert list(frame.columns) == ["Heure","Machine","Température (°C)","Vibration (mm/s)",
+        "Accélération X (m/s²)","Accélération Y (m/s²)","Accélération Z (m/s²)",
+        "Courant (A)","Temps de cycle (s)","Production (pièces/min)","En marche"]
+    assert frame["En marche"].tolist() == ["Oui", "Non"]
+
+
+def test_operator_vocabulary(ui_backend):
+    import re
+    banned = re.compile(r"\b(?:références?|versions?|révisions?|plan [AB]|Double DQN|DQN|PPO|RL|agents?|"
+                        r"modèles?|EWMA|makespan|CP-SAT|EDD|ATC|MQTT|payload|faisabilité|repli|fallback|sources?)\b", re.I)
+    for module, name in [("overview","overview"), ("resources","catalog"), ("planning","initial_planning"),
+                         ("monitoring","live"), ("planning","reoptimization"), ("history","history_exports")]:
+        page = page_test(module,name)
+        assert not page.exception
+        for node in page:
+            if node.type == "expander" and node.label == "Détails techniques":
+                continue
+            if node.type == "dataframe":
+                if "Méthode" in node.value.columns and name == "reoptimization":
+                    continue
+                text = node.value.to_string()
+            elif node.type in ("title","subheader","caption","markdown","info","warning","error","success","header"):
+                text = re.sub("<[^>]+>", "", node.value)
+            elif node.type in ("button","checkbox","selectbox","radio","metric","tab","expander","number_input","download_button"):
+                text = node.label + " " + str(getattr(node.proto,"help",""))
+            else:
+                continue
+            assert not banned.search(text), (name,text[:150])
+        if name == "reoptimization":
+            assert sum(b.label == "Accepter le nouveau planning" for b in page.button) == 1

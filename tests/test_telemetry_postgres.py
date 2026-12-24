@@ -62,7 +62,10 @@ def test_auto_stop_creates_one_event_but_never_applies_plan(db):
     assert flow.repo.current().id==initial['id']
     assert flow.twin()['applied_plan_stale']
     assert db.scalar(select(func.count()).select_from(EventRow))==1
-    assert db.scalar(select(func.count()).select_from(VersionRow))==1
+    proposals = list(db.scalars(select(VersionRow).where(VersionRow.event_id == sensor["event_id"])))
+    assert len(proposals) == 2
+    assert all(p.state == "PROPOSED" and p.parent_id == initial["id"] for p in proposals)
+    assert sum(p.configuration["recommended"] for p in proposals) == 1
 
 
 def test_generator_source_persists_ground_truth_and_detects_from_measurements(db):
@@ -228,16 +231,25 @@ def test_drift_never_creates_auto_event_even_in_auto_stop_mode(db):
     assert flow.repo.current().id==initial['id']
 
 
-def test_stale_reference_blocks_a_second_sensor_event(db):
+def test_new_sensor_event_replaces_the_open_proposals(db):
     flow,_,_=initialize(db)
     service=TelemetryService(db)
     first=service.simulate(SensorSimulation(machine_id='M2',scenario='STOP',policy_mode='AUTO_STOP'))
     second=service.simulate(SensorSimulation(machine_id='M1',scenario='STOP',policy_mode='AUTO_STOP'))
     alert=next(a for a in second['alerts'] if a['type']=='SENSOR_STOP')
-    assert alert['policy']['status']=='DEFERRED'
-    assert db.scalar(select(func.count()).select_from(EventRow))==1
-    with pytest.raises(ConflictError):
-        service.confirm_event(alert['id'])
+    assert alert['policy']['status']=='EVENT_CREATED'
+    assert db.scalar(select(func.count()).select_from(EventRow))==2
+    previous = next(a["event_id"] for a in first["alerts"] if a["type"] == "SENSOR_STOP")
+    for row in db.scalars(select(VersionRow).where(VersionRow.event_id == previous)):
+        assert row.state == "SUPERSEDED"
+        with pytest.raises(ConflictError):
+            flow.decide(row.id, True, "Obsolète")
+    report = flow.repo.event(alert["event_id"]).analysis["replanning"]
+    assert report["proposals"]
+    for key in report["proposals"]:
+        row = flow.repo.version(key)
+        assert row.state == "PROPOSED"
+        assert {b["resource_id"] for b in row.data_snapshot["blocks"]} == {"M1", "M2"}
 
 
 def test_direct_wokwi_ingests_and_opens_fault_events_with_a_stale_plan(db,monkeypatch):

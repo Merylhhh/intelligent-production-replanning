@@ -185,3 +185,18 @@ def test_heuristics_multiple_datasets(seed,method):
     plan = generate(factory,SolveRequest(method=method))
     assert plan.status == 'FEASIBLE',plan.explanation
     assert not validate_plan(factory,plan)
+
+
+def test_early_restart_preserves_elapsed_pause_and_work():
+    old = Plan(status="FEASIBLE", method="EDD", tasks=[task(1,"M1",0),task(2,"M1",12)])
+    stopped, _ = apply_event(tiny(), EventInput(type="MACHINE_DOWN", resource_id="M1", time=5, duration=10), old)
+    paused = generate(stopped, SolveRequest(method="EDD"), old)
+    restored = tiny().model_copy(update={"now": 8})
+    result = generate(restored, SolveRequest(method="EDD"), paused)
+    assert result.status == "FEASIBLE"
+    first = next(t for t in result.tasks if t.operation_id == "OP1")
+    assert first.end == 15 and first.duration == 12
+    assert [(w.start,w.end) for w in first.pauses] == [(5,8)]
+    first.pauses = []
+    first.end = 12
+    assert any("Pause passée" in error for error in validate_plan(restored,result,paused))

@@ -43,6 +43,12 @@ def validate_plan(factory: Factory, plan: Plan, previous: Plan | None = None) ->
         elif prior and prior.start < factory.now:
             if (task.start,task.machine_id,task.mold_id,task.duration) != (prior.start,prior.machine_id,prior.mold_id,prior.duration):
                 errors.append(f"Operation en cours deplacee : {op.id}")
+            # Only the unelapsed portion of an estimated stop can be reclaimed.
+            for pause in prior.pauses:
+                elapsed_end = min(pause.end, factory.now)
+                if pause.start < elapsed_end and not any(
+                        w.start <= pause.start and w.end >= elapsed_end for w in pauses):
+                    errors.append(f"Pause passée modifiée : {op.id}")
             if task.end < prior.end:
                 # Only a released future pause can bring completion forward.
                 from app.optimizer.resources import frozen_tasks

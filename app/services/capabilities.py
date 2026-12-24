@@ -2,7 +2,7 @@
 from datetime import datetime,timezone
 from importlib.metadata import version,PackageNotFoundError
 
-SCHEMA_REVISION = '0004'
+SCHEMA_REVISION = '0007'
 _solver_check: dict = {'state':'NOT_CHECKED','reason':'Pas encore verifie dans ce processus backend.'}
 
 
@@ -19,7 +19,8 @@ def capabilities() -> dict:
         installed = version('ortools')
     except PackageNotFoundError:
         installed = None
-    return dict(hardware_connected=False,automatic_plan_application=False,
+    from app.services.auto_replanning import mode
+    return dict(hardware_connected=False,automatic_plan_application=mode() == "automatique",
         acquisition_sources=['SIMULATED','IMPORTED','WOKWI'],
         cp_sat=dict(version=installed,**_solver_check),
         implemented=['PostgreSQL','FastAPI','Streamlit','EDD','ATC','CP-SAT','SimPy',

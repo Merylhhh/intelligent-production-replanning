@@ -1,8 +1,9 @@
 """Routes minces : contrats HTTP, orchestration et exports."""
+from datetime import date
 import csv
 import io
 from typing import Annotated
-from fastapi import APIRouter, Depends, UploadFile, File
+from fastapi import APIRouter, Depends, UploadFile, File, Query
 from fastapi.responses import Response, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
@@ -67,7 +68,7 @@ def twin(db: DB):
 
 @router.get("/machines")
 def machines(db: DB):
-    return Workflow(db).repo.load().machines
+    return Workflow(db).twin()["machines"]
 
 
 @router.get("/molds")
@@ -134,6 +135,18 @@ def version(version_id: str,db: DB):
     return version_dict(Workflow(db).repo.version(version_id))
 
 
+@router.post("/schedules/{version_id}/undo")
+def undo_automatic(version_id: str, db: DB):
+    from app.services.auto_replanning import undo
+    return undo(Workflow(db), version_id)
+
+
+@router.post("/events/{event_id}/return")
+def machine_return(event_id: str, db: DB):
+    from app.services.auto_replanning import request_return
+    return request_return(Workflow(db), event_id)
+
+
 @router.post("/schedules/{version_id}/accept")
 def accept(version_id: str,decision: Decision,db: DB):
     return Workflow(db).decide(version_id,True,decision.comment)
@@ -142,6 +155,12 @@ def accept(version_id: str,decision: Decision,db: DB):
 @router.post("/schedules/{version_id}/reject")
 def reject(version_id: str,decision: Decision,db: DB):
     return Workflow(db).decide(version_id,False,decision.comment)
+
+
+@router.post("/schedules/{version_id}/reject-and-replan")
+def reject_and_replan(version_id: str, decision: Decision, db: DB):
+    from app.services.auto_replanning import retry
+    return retry(Workflow(db), version_id, decision.comment)
 
 
 @router.post("/events",status_code=201)
@@ -155,9 +174,11 @@ def record_outcome(version_id: str, request: ProductionOutcome, db: DB):
 
 
 @router.get("/events")
-def events(db: DB):
+def events(db: DB, archived: bool=False):
     return [dict(id=r.id,status=r.status,payload=r.payload,analysis=r.analysis,
-                 created_at=r.created_at.isoformat()) for r in db.scalars(select(EventRow).order_by(EventRow.created_at))]
+                 created_at=r.created_at.isoformat(), closed_at=r.closed_at, archived_at=r.archived_at)
+            for r in db.scalars(select(EventRow).where(EventRow.archived_at.is_not(None) if archived
+                else EventRow.archived_at.is_(None)).order_by(EventRow.created_at))]
 
 
 @router.get("/events/{event_id}/recommendation")
@@ -177,9 +198,15 @@ def monitor(request: MonitoringRequest,db: DB):
 
 
 @router.get("/alerts")
-def alerts(db: DB):
-    return [{**r.payload,'id':r.id,'event_id':r.event_id,'reading_id':r.reading_id,'policy':r.policy or {}}
-            for r in db.scalars(select(AlertRow))]
+def alerts(db: DB, archived: bool=False, active: bool=False, offset: int=0, limit: int=500):
+    from app.services.incident_state import open_incidents
+    from app.services.telemetry_service import alert_dict
+    if active:
+        return [alert_dict(row) for row in open_incidents(db, Workflow(db).repo.root().metadata_payload["now"]).values()]
+    query = select(AlertRow).where(AlertRow.archived_at.is_not(None) if archived else AlertRow.archived_at.is_(None))
+    query = query.order_by(AlertRow.payload["date"].as_string().desc(), AlertRow.id)
+    return [dict(alert_dict(r), archived_at=r.archived_at) for r in db.scalars(
+        query.limit(max(1, min(1000, limit))).offset(max(0, offset)))]
 
 
 @router.get("/validations")
@@ -191,7 +218,7 @@ def validations(db: DB):
 @router.get("/machine-history")
 def machine_history(db: DB):
     return [dict(id=r.id,machine_id=r.machine_id,event_id=r.event_id,payload=r.payload)
-            for r in db.scalars(select(MachineHistoryRow))]
+            for r in db.scalars(select(MachineHistoryRow).join(EventRow).where(EventRow.archived_at.is_(None)))]
 
 
 @router.get("/kpis")
@@ -207,7 +234,24 @@ def kpis(db: DB,version_id: str | None = None):
 def simulate(request: SimulationRequest,db: DB):
     from app.simulation.factory import simulate_plan
     row = Workflow(db).repo.version(request.version_id)
-    return simulate_plan(Factory.model_validate(row.data_snapshot),Plan.model_validate(row.plan),request.until)
+    from app.services.daily_history import record_simpy
+    result = simulate_plan(Factory.model_validate(row.data_snapshot),Plan.model_validate(row.plan),request.until)
+    record_simpy(db, row, result)
+    return result
+
+
+@router.get("/history/day")
+def history_day(db: DB, day: date, simulated: bool = False, page: int = Query(1, ge=1),
+                machine_id: str | None = None, newest: bool = False, alert_page: int | None = Query(None, ge=1)):
+    from app.services.daily_history import daily
+    return daily(db, day, simulated, page, machine_id, newest, alert_page)
+
+
+@router.get("/history/day.csv")
+def history_csv(db: DB, day: date, simulated: bool = False, machine_id: str | None = None):
+    from app.services.daily_history import csv_day
+    return Response(content=csv_day(db, day, simulated, machine_id), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="historique-{day}.csv"'})
 
 
 @router.get("/exports/{version_id}/{kind}")
