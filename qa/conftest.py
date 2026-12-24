@@ -1,4 +1,5 @@
 """Services réels sur ports locaux et schéma PostgreSQL jetable."""
+
 import os
 import socket
 import subprocess
@@ -35,8 +36,10 @@ class Services:
 
     def start(self, module, args, url):
         child = subprocess.Popen(
-            [sys.executable, "-m", module, *args], env=self.env,
-            stdout=self.log, stderr=subprocess.STDOUT,
+            [sys.executable, "-m", module, *args],
+            env=self.env,
+            stdout=self.log,
+            stderr=subprocess.STDOUT,
         )
         self.children.append(child)
         deadline = time.monotonic() + 90
@@ -51,12 +54,24 @@ class Services:
         raise RuntimeError(f"Échec de {module}, consulter reports/services.log")
 
     def launch(self, ui=True):
-        self.start("uvicorn", ["app.main:app", "--host", "127.0.0.1", "--port", str(self.api_port),
-                               "--lifespan", "off"], self.api + "/health")
+        self.start(
+            "uvicorn",
+            ["app.main:app", "--host", "127.0.0.1", "--port", str(self.api_port), "--lifespan", "on"],
+            self.api + "/health",
+        )
         if ui:
-            self.start("streamlit", ["run", "dashboard/app.py", "--server.headless=true",
-                        "--server.address=127.0.0.1", f"--server.port={self.ui_port}",
-                        "--browser.gatherUsageStats=false"], self.ui + "/_stcore/health")
+            self.start(
+                "streamlit",
+                [
+                    "run",
+                    "dashboard/app.py",
+                    "--server.headless=true",
+                    "--server.address=127.0.0.1",
+                    f"--server.port={self.ui_port}",
+                    "--browser.gatherUsageStats=false",
+                ],
+                self.ui + "/_stcore/health",
+            )
 
     def stop(self):
         while self.children:
@@ -72,14 +87,23 @@ class Services:
 @pytest.fixture
 def services(request):
     settings = load_settings()
-    url = make_url(settings.test_database_url or "")
-    if not url.database.endswith("_test") or (
-        settings.database_url and url.database == make_url(settings.database_url).database
+    if not settings.test_database_url:
+        pytest.fail("Configurer TEST_DATABASE_URL avant les tests système")
+    url = make_url(settings.test_database_url)
+    if (
+        url.drivername != "postgresql+psycopg"
+        or not (url.database or "").endswith("_test")
+        or (settings.database_url and url.database == make_url(settings.database_url).database)
     ):
         pytest.fail("TEST_DATABASE_URL doit désigner une base distincte suffixée _test")
     schema = "qa_" + uuid4().hex
-    env = dict(os.environ, DATABASE_URL=url.update_query_dict(
-        {"options": f"-csearch_path={schema}"}).render_as_string(hide_password=False))
+    env = dict(
+        os.environ,
+        IPR_SENSOR_INPUT="api-only",
+        DATABASE_URL=url.update_query_dict({"options": f"-csearch_path={schema}"}).render_as_string(
+            hide_password=False
+        ),
+    )
     engine = create_engine(url)
     Path("reports").mkdir(exist_ok=True)
     with engine.begin() as conn:
@@ -90,7 +114,7 @@ def services(request):
             try:
                 for args in [["-m", "alembic", "upgrade", "head"], ["scripts/seed_database.py"]]:
                     subprocess.run([sys.executable, *args], env=env, check=True, stdout=log, stderr=log)
-                stack.launch(ui=request.module.__name__ != "test_load")
+                stack.launch(ui=request.module.__name__.split(".")[-1] != "test_load")
                 yield stack
             finally:
                 stack.stop()

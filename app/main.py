@@ -1,5 +1,6 @@
 """Point d'entree FastAPI ; aucun acces reseau ni creation de schema a l'import."""
 from contextlib import asynccontextmanager
+import os
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
@@ -11,19 +12,24 @@ from app.services.workflow import ConflictError
 async def lifespan(app):
     from app.services.wokwi import listener
     from app.services.sensor_generator import fallback_manager
-    try:
-        listener.start()
-    except Exception:
-        # A temporarily unavailable public MQTT broker must not prevent local API startup.
-        import logging
-        logging.getLogger("uvicorn.error").exception("[WOKWI] Impossible de démarrer l'écoute MQTT")
-    fallback_manager.start()
     from app.services.automation import start
-    shutdown = start()
-    yield
-    shutdown()
-    fallback_manager.stop()
-    listener.stop()
+    # Isolated API replay keeps the real optimizer but has no external inputs.
+    external = os.environ.get("IPR_SENSOR_INPUT", "mqtt") != "api-only"
+    if external:
+        try:
+            listener.start()
+        except Exception:
+            import logging
+            logging.getLogger("uvicorn.error").exception("[WOKWI] Impossible de démarrer l'écoute MQTT")
+        fallback_manager.start()
+    shutdown = start(supervise_mqtt=external)
+    try:
+        yield
+    finally:
+        shutdown()
+        if external:
+            fallback_manager.stop()
+            listener.stop()
 
 
 app = FastAPI(title="Replanification industrielle",version="0.2.0",lifespan=lifespan,
