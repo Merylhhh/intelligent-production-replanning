@@ -1,6 +1,7 @@
 name: CI
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
   schedule:
@@ -34,6 +35,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - name: Install dependencies
+        id: setup
         run: |
           python -m pip install -r requirements-qa.txt
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
@@ -42,38 +44,50 @@ jobs:
       - name: Code quality
         run: |
           ruff check --select E9,F821,F822,F823 app dashboard scripts tests qa alembic
-          ruff check qa tests/test_api_contracts.py tests/test_components_history.py tests/test_security_contracts.py
-          ruff format --check qa tests/test_api_contracts.py tests/test_components_history.py tests/test_security_contracts.py
+          ruff check qa tests/test_api_contracts.py tests/test_components_history.py tests/test_security_contracts.py tests/test_pilot_integration.py
+          ruff format --check qa tests/test_api_contracts.py tests/test_components_history.py tests/test_security_contracts.py tests/test_pilot_integration.py
       - name: Unit tests
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: python -m coverage run --append -m pytest -p qa.suites --suite unit -q --junitxml=reports/unit.xml
       - name: Integration tests
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: python -m coverage run --append -m pytest -p qa.suites --suite integration -q --junitxml=reports/integration.xml
       - name: Api tests
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: python -m coverage run --append -m pytest -p qa.suites --suite api -q --junitxml=reports/api.xml
       - name: Functional tests
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: python -m coverage run --append -m pytest -p qa.suites --suite functional -q --junitxml=reports/functional.xml
       - name: Frontend tests
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: python -m coverage run --append -m pytest -p qa.suites --suite frontend -q --junitxml=reports/frontend.xml
       - name: Regression tests
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: python -m coverage run --append -m pytest -p qa.suites --suite regression -q --junitxml=reports/regression.xml
       - name: Database tests
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: python -m coverage run --append -m pytest -p qa.suites --suite database -q --junitxml=reports/database.xml
       - name: Security tests
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: python -m coverage run --append -m pytest -p qa.suites --suite security -q --junitxml=reports/security.xml
       - name: Build
+        if: "!cancelled() && steps.setup.outcome == 'success'"
         run: |
           python -m compileall -q app dashboard scripts alembic
           python -c "from app.main import app; assert '/api/orders' in app.openapi()['paths']"
       - name: Coverage
         if: always() && hashFiles('.coverage') != ''
+        shell: bash
         run: |
           python -m coverage xml -o reports/coverage.xml
           python -m coverage json -o reports/coverage.json
           python -m coverage html -d reports/html
-          python -m coverage report -m
+          python -m coverage report -m | tee reports/coverage.txt
+          python -m coverage report --include="app/*" -m > reports/backend.txt
+          python -m coverage report --include="dashboard/*" -m > reports/frontend.txt
       - name: Test results
         if: always()
-        run: python -m qa.report | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python -m qa.report | tee reports/summary.md >> "$GITHUB_STEP_SUMMARY"
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
@@ -95,6 +109,9 @@ jobs:
       - name: Runtime dependencies
         if: always()
         run: pip-audit -r requirements.txt --format json --output audit.json
+      - name: Security summary
+        if: always()
+        run: python -m qa.security_report >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
