@@ -1,6 +1,29 @@
 # Intelligent Production Replanning
-
 [Tests automatisés, couverture et GitHub Actions](docs/TESTS.md) · [Synthèse RL et benchmark](output/pdf/synthese-rl-architecture-et-benchmark.pdf)
+## Architecture globale
+
+Le système replanifie la production lorsqu'une machine tombe en panne : de la mesure des capteurs jusqu'à la décision validée par un humain.
+
+![Architecture globale du projet](docs/architecture_replanification.png)
+
+### Fonctionnement
+
+1. **Simulation et collecte** : Wokwi simule 4 presses (M1 à M4) et leurs mesures (température, vibration, courant, état, cycles), publiées via MQTT.
+2. **Traitement et stockage** : l'API FastAPI valide les mesures, PostgreSQL les conserve et le jumeau numérique représente l'état de l'atelier.
+3. **Diagnostic de panne** : les seuils et l'EWMA détectent les dépassements et les dérives, un Random Forest estime la probabilité de panne, puis des signaux concordants confirment l'arrêt.
+4. **État de l'atelier** : l'événement `MACHINE_DOWN` fige le passé et déclenche la replanification.
+5. **Moteur de replanification** : un agent Double DQN recommande la première méthode parmi EDD, ATC, CP-SAT et GA. Les plans invalides sont écartés et le meilleur score admissible est retenu.
+6. **Validation humaine** : l'interface Streamlit présente une seule proposition. L'opérateur l'accepte, ou la rejette pour obtenir une autre solution.
+
+### Résultats du Double DQN
+
+Entraînement hors ligne : 1 000 scénarios d'entraînement, 200 de validation et 200 de test. Score moyen : DQN −548,32 contre CP-SAT −548,43. L'écart n'est pas significatif (IC 95 % : −19,96 à +23,52).
+
+### Technologies
+
+Wokwi · MQTT · FastAPI · PostgreSQL · Scikit-learn · PyTorch · Streamlit
+
+
 
 ## Pilotage automatique Wokwi
 
