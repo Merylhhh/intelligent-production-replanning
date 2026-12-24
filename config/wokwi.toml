@@ -13,7 +13,7 @@ ui_refresh_seconds = 2
 planning_step_minutes = 1
 
 [fallback]
-fallback_generator = true
+fallback_generator = false
 after_seconds = 30
 
 [thresholds]

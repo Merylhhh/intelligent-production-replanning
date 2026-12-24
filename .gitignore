@@ -54,3 +54,5 @@ tmp/
 temp/
 *.log
 data/archive/
+
+.coverage*
