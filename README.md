@@ -1,5 +1,7 @@
 # Intelligent Production Replanning
 
+[Tests automatisés, couverture et GitHub Actions](docs/TESTS.md) · [Synthèse RL et benchmark](output/pdf/synthese-rl-architecture-et-benchmark.pdf)
+
 ## Pilotage automatique Wokwi
 
 Voir le [guide de démarrage et de validation](docs/PILOTAGE.md). Pour lancer le mode direct avec la configuration locale, exécuter ` .\.venv\Scripts\python.exe scripts/start_wokwi.py --direct` depuis la racine. Seule la décision finale applique une proposition.
@@ -10,7 +12,7 @@ Appliquer les migrations jusqu’à `0007` avec `python -m alembic upgrade head`
 un planning initial. Dès que la détection crée un événement de panne, ouvrir
 **Replanification** pour comparer les propositions à l’ancien planning.
 Le calcul démarre côté serveur. Par défaut, l’utilisateur décide de l’application.
-Voir [le parcours en sept pages](docs/auto_replanification.md) et [les modes de validation](docs/auto_replanning.md).
+Voir [le parcours de production en sept pages](docs/auto_replanification.md) et [les modes de validation](docs/auto_replanning.md).
 
 ## Recuperer le projet et ses donnees
 

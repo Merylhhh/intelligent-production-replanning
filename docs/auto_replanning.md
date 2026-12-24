@@ -1,5 +1,7 @@
 # Replanification après une panne détectée
 
+Pour les arrêts confirmés du connecteur Wokwi en mode `AUTO_STOP`, la file Double DQN assure le calcul et exige une décision humaine. Voir [le guide de validation](TESTS.md). Les modes décrits ci-dessous concernent le parcours synchrone, notamment la simulation.
+
 ## Essai dans l’application
 
 1. Avec PostgreSQL démarré et le bon environnement Python activé, exécuter `python -m alembic upgrade head`. Démarrer l’API et Streamlit comme indiqué dans le README.
