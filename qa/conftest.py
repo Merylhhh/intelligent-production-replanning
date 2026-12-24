@@ -85,7 +85,7 @@ class Services:
 
 
 @pytest.fixture
-def services(request):
+def services(request, tmp_path):
     settings = load_settings()
     if not settings.test_database_url:
         pytest.fail("Configurer TEST_DATABASE_URL avant les tests système")
@@ -100,6 +100,7 @@ def services(request):
     env = dict(
         os.environ,
         IPR_SENSOR_INPUT="api-only",
+        ML_HISTORY_DIR=str(tmp_path / "ml-history"),
         DATABASE_URL=url.update_query_dict({"options": f"-csearch_path={schema}"}).render_as_string(
             hide_password=False
         ),

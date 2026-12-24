@@ -2,7 +2,7 @@
 
 ## Parcours après fusion
 
-Les sept écrans de Maryam restent accessibles, avec **Pilotage automatique** en complément. Appliquer les migrations avec `python -m alembic upgrade head` dans l’environnement de l’application avant de redémarrer la production. Les tests utilisent leur propre base.
+Les sept écrans de Maryam restent accessibles, avec **Pilotage automatique** et **Machine Learning** en complément. Le parcours Playwright ML vérifie les quatre machines et l’absence de modification du planning. Les résultats chiffrés en fin de guide correspondent à la campagne de fusion de Maryam, antérieure à l’intégration ML. Appliquer les migrations avec `python -m alembic upgrade head` dans l’environnement de l’application avant de redémarrer la production. Les tests utilisent leur propre base.
 
 - **Planning** permet de générer une référence et de l’accepter, y compris pendant une indisponibilité. **Replanification** conserve la comparaison avant/après, la proposition unique, la recherche d’une alternative et la reprise anticipée. La simulation utilise le calcul de `auto_replanning.py`. La configuration livrée dans `config/validation.toml` demande une validation humaine. Le mode optionnel de Maryam et son annulation restent disponibles pour les scénarios compatibles.
 - Le connecteur Wokwi utilise `AUTO_STOP`. Un dépassement numérique isolé ne suffit pas pour bloquer une presse. Un arrêt confirmé déclenche la file de `automation.py`. Double DQN oriente la comparaison EDD, ATC, CP-SAT et GA. Un rejet depuis l’une ou l’autre page réutilise cette file et exclut les solutions rejetées. Une nouvelle révision invalide les anciens calculs. Seule l’acceptation applique cette proposition.

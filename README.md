@@ -6,6 +6,26 @@
 
 Voir le [guide de démarrage et de validation](docs/PILOTAGE.md). Pour lancer le mode direct avec la configuration locale, exécuter ` .\.venv\Scripts\python.exe scripts/start_wokwi.py --direct` depuis la racine. Seule la décision finale applique une proposition.
 
+## Machine Learning
+
+Le menu **Production → Machine Learning** se trouve entre **Surveillance** et **Replanification**. Le Random Forest entraîné est livré dans `app/ml/artifacts/`. Après mise à jour, installer `requirements.txt` dans l’environnement Python 3.12 puis redémarrer FastAPI et Streamlit. Aucune migration additionnelle ni réinitialisation de PostgreSQL n’est nécessaire pour le module ML.
+
+- **Statut** affiche la disponibilité, la version et les dix variables du modèle.
+- **Évaluation** présente les mesures sur 14 400 observations simulées, séparées des 38 400 observations d’entraînement. Les résultats complets de comparaison avec les règles et EWMA sont disponibles dans `GET /api/ml/evaluation`.
+- **Prédiction manuelle** permet de tester une ou plusieurs lectures. L’amplitude est calculée à partir des trois axes. En cas de mesure incomplète, le modèle s’abstient.
+- **Prédiction automatique** affiche la dernière mesure de M1 à M4. La section interroge l’API toutes les deux secondes quand elle est ouverte. La source par défaut est Wokwi. Le générateur de secours se sélectionne explicitement. Une mesure absente, périmée ou incomplète donne respectivement `NO_DATA`, `STALE` ou `INSUFFICIENT`.
+
+Les prédictions sont consultatives. Elles ne confirment aucune panne et ne déclenchent aucune replanification. Le circuit de décision existant conserve la gestion des événements et du Double DQN. L’historique ML se construit lors des consultations automatiques et reste séparé de l’historique PostgreSQL. Le journal local dans `app/ml/artifacts/history/` est exclu de Git. Docker Compose conserve les modèles et ce journal dans le volume `ml_artifacts`. Utiliser un seul processus API pour ce journal et le cache partagé.
+
+Pour tester l’entraînement hors ligne sans remplacer le modèle actif, utiliser un répertoire distinct dans une nouvelle session PowerShell.
+
+```powershell
+$env:ML_ARTIFACT_DIR = "$PWD\outputs\ml-experiment"
+.\.venv\Scripts\python.exe scripts/train_ml.py
+```
+
+Charger uniquement des modèles Joblib de provenance vérifiée. Les tests ML sont répartis dans les suites unitaires, API, PostgreSQL et interface. Le parcours Playwright `test_ml_navigation_prediction_and_plan_isolation` vérifie la navigation, les prédictions sur quatre machines et la conservation du planning accepté.
+
 ## Après une panne
 
 Appliquer les migrations jusqu’à `0007` avec `python -m alembic upgrade head`, puis accepter

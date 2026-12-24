@@ -191,3 +191,102 @@ def test_m2_portfolio_through_both_pages(services):
             raise
         finally:
             browser.close()
+
+
+def test_ml_navigation_prediction_and_plan_isolation(services):
+    """The real model reads the four presses without modifying production."""
+    browser_name = os.getenv("BROWSER", "chromium")
+    with sync_playwright() as pw, httpx.Client(base_url=services.api, timeout=60, trust_env=False) as client:
+
+        def get(path):
+            return client.get(path).raise_for_status().json()
+
+        def post(path, data):
+            return client.post(path, json=data).raise_for_status().json()
+
+        version = post("/schedules/generate", {"method": "EDD"})["id"]
+        post(f"/schedules/{version}/accept", {"comment": "Référence ML"})
+        current = get("/schedules/current")
+        model = get("/ml/status")
+        assert model["available"] and len(model["features"]) == 10
+        assert {"random_forest", "existing_rules_ewma", "simple_rule"} <= set(get("/ml/evaluation")["models"])
+        browser = getattr(pw, browser_name).launch(headless=True)
+        page = browser.new_page(viewport={"width": 1600, "height": 1000}, locale="fr-FR")
+        page.set_default_timeout(30000)
+        try:
+            page.goto(services.ui)
+            nav = page.get_by_test_id("stSidebar").get_by_role("link")
+            link = nav.filter(has_text="Machine Learning")
+            expect(link).to_be_visible(timeout=30000)
+            names = nav.all_inner_texts()
+            positions = [
+                next(i for i, n in enumerate(names) if label in n)
+                for label in ("Surveillance", "Machine Learning", "Replanification")
+            ]
+            assert positions == sorted(positions)
+            link.click()
+            expect(page.get_by_text(model["version"], exact=True)).to_be_visible(timeout=30000)
+            expect(page.get_by_text("Oui", exact=True)).to_be_visible()
+            page.get_by_text("Évaluation", exact=True).click()
+            expect(page.get_by_text("Métriques par classe", exact=True)).to_be_visible(timeout=15000)
+            page.get_by_text("Prédiction manuelle", exact=True).click()
+            page.get_by_role("button", name="Prédire (consultation uniquement)").click()
+            expect(page.get_by_text("Abstention :", exact=False)).to_be_visible(timeout=15000)
+
+            stamp = datetime.now(UTC).isoformat()
+            readings = [
+                {
+                    "id": f"ml-qa-{m}",
+                    "machine_id": f"M{m}",
+                    "source": "WOKWI",
+                    "time": 0,
+                    "timestamp": stamp,
+                    "temperature_c": 60 + m,
+                    "running": True,
+                    "current_a": 9.0,
+                    "vibration_mm_s": 2.0,
+                    "cycle_time_s": 30.0,
+                    "pieces_per_min": 2.0,
+                    "acceleration_x_m_s2": 0.2,
+                    "acceleration_y_m_s2": 0.1,
+                    "acceleration_z_m_s2": 9.807,
+                }
+                for m in range(1, 5)
+            ]
+            expected = post("/ml/predict", {"readings": readings})["results"]
+            assert (
+                post("/telemetry/ingest", {"policy_mode": "AUTO_STOP", "readings": readings})["created"] == 4
+            )
+            latest = post("/ml/predict/latest", {})
+            assert latest["source"] == "WOKWI" and latest["advisory_only"]
+            assert [r["reading_id"] for r in latest["machines"]] == [r["id"] for r in readings]
+            for live, manual in zip(latest["machines"], expected, strict=True):
+                assert live["status"] == manual["status"] == "OK"
+                assert live["predicted_class"] == manual["predicted_class"]
+                assert live["probabilities"] == manual["probabilities"]
+            page.get_by_text("Prédiction automatique", exact=True).click()
+            expect(page.get_by_text("Prédiction automatique des quatre machines", exact=True)).to_be_visible(
+                timeout=15000
+            )
+            expect(page.get_by_test_id("stDataFrame").first).to_be_visible(timeout=15000)
+            page.get_by_text("Générateur local (mode secours)", exact=True).click()
+            expect(page.get_by_text("MODE SECOURS ·", exact=False)).to_be_visible(timeout=15000)
+            history = get("/ml/history?source=WOKWI")
+            assert history["storage"]["persisted"]
+            assert {r["machine_id"] for r in history["records"] if r["status"] == "OK"} == {
+                "M1",
+                "M2",
+                "M3",
+                "M4",
+            }
+            assert get("/schedules/current") == current
+            assert len(get("/schedules/history")) == 1
+            assert get("/events") == [] and get("/automation")["status"] == "MONITORING"
+        except Exception:
+            page.screenshot(path=f"reports/{browser_name}-ml.png")
+            Path(f"reports/{browser_name}-ml.txt").write_text(
+                page.locator("body").inner_text(), encoding="utf8"
+            )
+            raise
+        finally:
+            browser.close()

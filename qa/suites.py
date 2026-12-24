@@ -3,10 +3,10 @@
 from pathlib import Path
 
 GROUPS = {
-    "api": {"api_contracts"},
+    "api": {"api_contracts", "api_ml", "api_ml_live"},
     "security": {"security_contracts"},
-    "frontend": {"dashboard", "components_history"},
-    "database": {"postgres", "telemetry_postgres"},
+    "frontend": {"dashboard", "components_history", "dashboard_ml", "ml_view"},
+    "database": {"postgres", "telemetry_postgres", "ml_live_db"},
     "functional": {"daily_history", "initial_planning", "incident_workflow", "surveillance", "stop_review"},
     "integration": {
         "pilot_integration",
@@ -18,7 +18,7 @@ GROUPS = {
         "wokwi_rl_replay",
         "solver_isolation",
     },
-    "unit": {"constraints", "domain", "optimizer", "foundation", "telemetry", "wokwi_unit"},
+    "unit": {"ml", "ml_live", "constraints", "domain", "optimizer", "foundation", "telemetry", "wokwi_unit"},
 }
 
 
