@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 
+from psycopg import sql
 from sqlalchemy import create_engine, text
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,9 +37,13 @@ def archive(conn, folder, dry_run=False):
                     OR e.archived_at IS NOT NULL OR e.id IN (SELECT id FROM old_events))))"""
     }
     csv.field_size_limit(64 * 1024 * 1024)
-    for table, sql in candidates.items():
-        conn.execute(text(f"CREATE TEMP TABLE old_{table} ON COMMIT DROP AS {sql}"))
-        count = conn.exec_driver_sql(f"SELECT count(*) FROM old_{table}").scalar_one()
+    def statement(template, table):
+        return sql.SQL(template).format(table=sql.Identifier(table),
+                                        old=sql.Identifier("old_" + table)).as_string(conn.connection.driver_connection)
+
+    for table, query in candidates.items():
+        conn.execute(text(statement("CREATE TEMP TABLE {old} ON COMMIT DROP AS ", table) + query))
+        count = conn.exec_driver_sql(statement("SELECT count(*) FROM {old}", table)).scalar_one()
         print(table, "à archiver", count)
     if dry_run:
         return
@@ -47,18 +52,18 @@ def archive(conn, folder, dry_run=False):
         for table in candidates:
             path = folder / (table + ".csv")
             with path.open("xb") as output:
-                with cursor.copy(f"COPY (SELECT * FROM {table} ORDER BY id) TO STDOUT WITH (FORMAT CSV, HEADER, ENCODING 'UTF8')") as data:
+                with cursor.copy(statement("COPY (SELECT * FROM {table} ORDER BY id) TO STDOUT WITH (FORMAT CSV, HEADER, ENCODING 'UTF8')", table)) as data:
                     for chunk in data:
                         output.write(chunk)
                 output.flush()
                 os.fsync(output.fileno())
             with path.open(encoding="utf8", newline="") as stream:
                 rows = sum(1 for _ in csv.reader(stream, strict=True)) - 1
-            if rows != conn.exec_driver_sql(f"SELECT count(*) FROM {table}").scalar_one():
+            if rows != conn.exec_driver_sql(statement("SELECT count(*) FROM {table}", table)).scalar_one():
                 raise RuntimeError(f"Export incomplet de {table}")
             print(path, rows)
     for table in candidates:
-        conn.exec_driver_sql(f"UPDATE {table} SET archived_at=now() WHERE id IN (SELECT id FROM old_{table})")
+        conn.exec_driver_sql(statement("UPDATE {table} SET archived_at=now() WHERE id IN (SELECT id FROM {old})", table))
 
 
 if __name__ == "__main__":

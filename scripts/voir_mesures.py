@@ -8,7 +8,7 @@ import sys
 from typing import Any
 
 import httpx
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, func, inspect, select, table as sql_table, text
 from sqlalchemy.engine import Connection
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -64,7 +64,6 @@ def query_one(connection: Connection, statement: str, **params: Any) -> Any:
 def collect_database_report(connection: Connection, config: dict[str, Any]) -> dict[str, Any]:
     inspector = inspect(connection)
     tables = sorted(inspector.get_table_names(schema="public"))
-    preparer = connection.dialect.identifier_preparer
     table_rows = []
     comments = connection.execute(text("""
         SELECT c.relname, obj_description(c.oid, 'pg_class') AS description
@@ -73,8 +72,7 @@ def collect_database_report(connection: Connection, config: dict[str, Any]) -> d
     """)).mappings()
     descriptions = {row["relname"]: row["description"] for row in comments}
     for table in tables:
-        qualified = f"public.{preparer.quote(table)}"
-        count = query_one(connection, f"SELECT count(*) FROM {qualified}")
+        count = connection.scalar(select(func.count()).select_from(sql_table(table, schema="public")))
         purpose = TABLE_PURPOSES.get(table) or descriptions.get(table) or "Table de l’application."
         table_rows.append((table, count, purpose))
 
