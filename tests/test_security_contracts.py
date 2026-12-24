@@ -1,4 +1,5 @@
 """Limites et confidentialité des erreurs sur des entrées synthétiques."""
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
@@ -19,7 +20,9 @@ def test_error_does_not_expose_database_details(monkeypatch):
 
 
 @pytest.mark.parametrize("n", [2_000_001, 2_001_000])
-def test_oversized_csv_is_rejected_before_processing(monkeypatch,n):
-    monkeypatch.setitem(app.dependency_overrides,get_session,lambda:None)
-    response = TestClient(app).post("/api/orders/import",files={"file":("orders.csv",b"a"*n,"text/csv")})
+def test_oversized_csv_is_rejected_before_processing(monkeypatch, n):
+    monkeypatch.setitem(app.dependency_overrides, get_session, lambda: None)
+    response = TestClient(app).post(
+        "/api/orders/import", files={"file": ("orders.csv", b"a" * n, "text/csv")}
+    )
     assert response.status_code == 422 and "2 Mo" in response.json()["detail"]
